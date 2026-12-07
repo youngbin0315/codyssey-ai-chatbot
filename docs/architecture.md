@@ -1,3 +1,100 @@
-# SSR 아키텍처
+# SSR 아키텍처와 A/B 연동 계약
 
-FastAPI와 Jinja2로 서버에서 HTML을 렌더링한다.
+~~~mermaid
+sequenceDiagram
+    participant U as 브라우저
+    participant W as SSR 라우트 A
+    participant S as 채팅 서비스 B
+    participant D as SQLite
+    participant M as AI API
+    U->>W: 로그인 쿠키와 질문 폼
+    W->>W: 세션과 CSRF 확인
+    W->>S: ask(user_id, question, request_id)
+    S->>D: 사용자별 최근 기록 조회
+    S->>M: 문맥과 질문
+    M-->>S: 답변
+    S->>D: 질문과 답변 저장
+    S-->>W: 저장된 대화
+    W-->>U: 303 /chat
+    U->>W: GET /chat
+    W->>S: history(user_id)
+    W-->>U: 렌더링한 HTML
+~~~
+
+## 디렉토리와 소유권
+
+~~~text
+app/
+  main.py              # A · lifespan, 세션 미들웨어, 라우터 조립
+  config.py            # 공용 · 환경 변수
+  db.py                # 공용 · SQLite 연결과 초기 스키마
+  auth/                # A · 회원가입, 로그인, 세션과 CSRF
+  web/                 # A · SSR/기록 HTTP 라우트, 템플릿, 정적 파일
+  chat/
+    contracts.py       # 공용 · ChatBackend, ChatTurn, ChatError
+    wiring.py          # B · 팩터리 구현, 웹 의존성 제공
+    service.py         # B · 질문 검증과 채팅 흐름
+    provider.py        # B · HTTPX AI 호출
+    repository.py      # B · 대화 테이블 조회·저장
+tests/
+  test_auth.py         # A
+  test_web.py          # A
+  test_chat.py         # B
+docs/
+  architecture.md
+  role-a.md
+  role-b.md
+~~~
+
+## 웹 인터페이스 · A
+
+| HTTP | 입력 | 성공 | 실패 |
+|---|---|---|---|
+| `GET /` | 세션 쿠키 | `303 /chat` 또는 `303 /login` | |
+| `GET /signup`, `GET /login` | | 200 HTML 폼 | |
+| `POST /signup` | `username`, `password`, `csrf_token` | `303 /login` | 422 입력 오류, 409 중복, 403 CSRF |
+| `POST /login` | `username`, `password`, `csrf_token` | 세션 발급, `303 /chat` | 401 인증 실패, 403 CSRF |
+| `POST /logout` | `csrf_token` | 세션 삭제, `303 /login` | 403 CSRF |
+| `GET /chat` | 세션 쿠키 | 200 HTML, 최근 기록을 시간순 렌더링 | 미로그인 `303 /login` |
+| `POST /chat` | `question`, `csrf_token` | `303 /chat` | 미로그인 `303 /login`, CSRF 403, 채팅 오류는 같은 화면에 메시지와 해당 상태 |
+| `GET /api/me/chats` | 세션 쿠키 | 200 JSON, 최신순 최대 50건 | 미로그인 401, DB 조회 실패 500 |
+| `GET /health` | | 200 `{"status":"ok"}` | |
+
+폼 Content-Type은 `application/x-www-form-urlencoded`다. 질문 폼의 요청 예시는 `question=FastAPI%3F&csrf_token=...`이다. 성공한 질문은 POST → Redirect → GET을 사용한다. 오류 시 입력값과 안전한 안내 문구를 같은 HTML에 다시 렌더링한다. DB 조회 오류가 함께 발생해도 오류 페이지를 표시한다.
+
+로그인한 브라우저에서 `/api/me/chats`를 열어 아래 형태를 확인한다.
+
+~~~json
+{"items":[{"id":12,"question":"FastAPI가 뭐야?","answer":"파이썬 웹 프레임워크야.","created_at":"2026-12-07T10:00:00.000Z"}]}
+~~~
+
+미로그인 JSON 예시는 `{"detail":"로그인이 필요해요."}`다. 담당자는 Jinja2 이스케이프를 유지하고 각 폼에 세션 CSRF 토큰을 포함한다. 로그인 시 세션을 초기화하고 새 토큰을 발급한다.
+
+## 서비스 인터페이스 · B
+
+- A는 `app.chat.wiring.get_chat_backend(request)`를 FastAPI 의존성으로 사용한다.
+- B는 `app/chat/wiring.py`에 `build_chat_backend(settings: Settings) -> ChatBackend`를 구현한다. A는 이를 앱 lifespan에서 호출해 `app.state.chat_backend`에 할당한다. 초기 통합 전에는 A의 테스트에서 의존성을 교체하고, B는 SQLite 임시 DB와 가짜 HTTP 응답으로 검증한다.
+- `ask(*, user_id: int, question: str, request_id: str) -> ChatTurn`의 `user_id`는 인증 세션으로부터만 온다. SSR 라우트가 UUID를 생성하고 B에 전달한다.
+- `history(*, user_id: int, limit: int = 50) -> list[ChatTurn]`은 최신순이다. A는 HTML에서 순서를 뒤집어 렌더링한다.
+- `ChatTurn`은 `id`, `question`, `answer`, UTC `created_at`을 갖는다. 정책 오류는 `ChatError(code, message, status_code)`로 전달한다.
+
+| 오류 코드 | HTTP | 처리 |
+|---|---|---|
+| `INVALID_QUESTION` | 422 | 질문에서 공백을 제거한 뒤 1~2,000자만 허용 |
+| `AI_UNCONFIGURED` | 503 | AI 기능을 위한 제공자 설정 누락 |
+| `AI_FAILURE` | 502 | AI HTTP 오류, 형식 오류 또는 빈 답변 |
+| `AI_TIMEOUT` | 504 | HTTPX 타임아웃 |
+| `DB_READ_FAILURE` / `DB_SAVE_FAILURE` | 500 | 내부 오류는 서버 로그에 남기고 화면에는 일반 안내 |
+
+HTTPX로 `AI_BASE_URL` 아래의 `/chat/completions`를 호출한다. 최근 성공한 질문·답변 3쌍을 기본으로 시간순 `user`/`assistant` 메시지에 넣는다. 이번 질문을 끝에 붙인다. AI 호출이 끝난 뒤 성공한 답변만 질문과 함께 저장한다. AI 응답 실패 시 대화행을 생성하지 않는다. HTTPX 호출과 SQLite 작업은 동기 함수로 두고 SSR 라우트도 `def`로 구현한다.
+
+## DB와 로그 계약
+
+| 테이블 | 필드 및 제약 | 사용 |
+|---|---|---|
+| `users` | `id` PK, 고유 `username`, `password_hash`, `created_at` UTC | A가 회원 저장·인증 |
+| `chat_logs` | `id` PK, `user_id` FK, `question`, `answer`, `created_at` UTC, `(user_id,id)` 인덱스 | B가 대화 저장·조회 |
+
+A와 B는 `connect_db(settings.database_path)`를 사용한다. 연결은 컨텍스트 종료 시 닫히고 작업은 커밋 또는 롤백된다. B는 저장·조회에서 인증된 ID를 바인딩한다. 조회 연결을 닫은 뒤 AI를 호출하고 별도 트랜잭션에서 저장한다.
+
+B의 `ask`에서 `request_received` → `ai_call_start` → `ai_call_success` 또는 `ai_call_failure` → 저장을 시도했다면 `db_save_success` 또는 `db_save_failure`를 남긴다. 각 이벤트에 같은 `request_id`와 `user_id`를 사용한다. AI 호출에는 지연시간과 실패 코드, 저장 성공에는 `chat_id`를 기록한다. 비밀값과 대화 원문은 로그에서 제외한다.
