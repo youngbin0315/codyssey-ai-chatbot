@@ -4,11 +4,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import httpx
+from fastapi import FastAPI, HTTPException, Request
 
 from app.chat.contracts import ChatError
 from app.chat.provider import AIProvider
 from app.chat.repository import ChatRepository
 from app.chat.service import ChatService
+from app.chat.wiring import build_chat_backend, get_chat_backend
+from app.config import Settings
 from app.db import connect_db, init_db
 
 
@@ -161,3 +164,34 @@ class ChatServiceTests(unittest.TestCase):
             backend.ask(user_id=1, question="질문", request_id="failed-read")
         self.assertEqual((error.exception.code, error.exception.status_code), ("DB_READ_FAILURE", 500))
         self.assertIn("db_read_failure request_id=failed-read user_id=1", captured.output[-1])
+
+    def test_success_logs_all_stages_without_chat_content(self):
+        backend = ChatService(self.repository, lambda _: "비공개 응답", history_turns=3)
+        question = "나" * 2_000
+        with self.assertLogs("uvicorn.error.chat") as captured:
+            turn = backend.ask(user_id=1, question=question, request_id="successful-turn")
+        self.assertEqual(len(turn.question), 2_000)
+        self.assertEqual(
+            [record.getMessage().split()[0] for record in captured.records],
+            ["request_received", "ai_call_start", "ai_call_success", "db_save_success"],
+        )
+        for record in captured.records:
+            self.assertIn("request_id=successful-turn user_id=1", record.getMessage())
+            self.assertNotIn(question, record.getMessage())
+            self.assertNotIn("비공개 응답", record.getMessage())
+
+    def test_wiring_allows_history_without_configured_ai(self):
+        app = FastAPI()
+        request = Request({"type": "http", "app": app})
+        with self.assertRaises(HTTPException) as error:
+            get_chat_backend(request)
+        self.assertEqual(error.exception.status_code, 503)
+
+        app.state.chat_backend = build_chat_backend(
+            Settings(database_path=self.path, ai_api_key="", ai_model="", _env_file=None)
+        )
+        backend = get_chat_backend(request)
+        with self.assertLogs("uvicorn.error.chat"), self.assertRaises(ChatError) as error:
+            backend.ask(user_id=1, question="질문", request_id="missing-config")
+        self.assertEqual((error.exception.code, error.exception.status_code), ("AI_UNCONFIGURED", 503))
+        self.assertEqual(backend.history(user_id=1), [])
