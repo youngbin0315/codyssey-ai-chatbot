@@ -22,3 +22,21 @@ Codex에 복사할 프롬프트
 ## 완료 조건
 
 첫 질문 저장, 후속 문맥 순서·개수, 계정 간 기록 격리, 공백과 길이 검증, AI 타임아웃·비정상 응답·DB 실패를 확인한다. 로그에서 요청 수신부터 AI와 DB 처리까지 같은 `request_id`로 찾아볼 수 있어야 한다.
+
+## B 검증 및 통합
+
+저장소 루트에서 아래 명령으로 B 기능을 독립 검증한다. 임시 SQLite와 HTTPX MockTransport를 사용하므로 AI 키나 A의 라우터가 없어도 실행된다.
+
+~~~bash
+python -m unittest discover -s tests -p test_chat.py -v
+~~~
+
+A의 앱 조립에서 기존 lifespan에 `build_chat_backend(app.state.settings)`를 호출한 결과를 `app.state.chat_backend`에 연결한다. SSR 라우트는 기존 `get_chat_backend` 의존성과 `ChatError.code/message/status_code` 계약을 사용한다. AI 키나 모델이 비어 있으면 새 질문에서 503을 반환하고 기존 대화 조회는 작동한다.
+
+실제 연동은 발급받은 `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL`을 자체 환경에 설정한 뒤 로그인한 화면에서 첫 질문과 후속 질문을 보내 확인한다. 브라우저에서 `/api/me/chats`를 열어 해당 사용자 기록을 확인한다. SQLite에서 점검할 경우 아래 `1`을 테스트 사용자 ID로 바꾼다.
+
+~~~bash
+python -m sqlite3 data/chat.sqlite3 "SELECT id, user_id, created_at, question, answer FROM chat_logs WHERE user_id = 1 ORDER BY id DESC LIMIT 10;"
+~~~
+
+서버 로그에서 같은 `request_id`의 요청 수신, AI 호출, 응답 결과, DB 저장 결과를 확인한다. AI 실패 요청은 저장 단계로 진행하지 않는다.
