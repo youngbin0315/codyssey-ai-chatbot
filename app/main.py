@@ -1,7 +1,9 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.config import Settings, settings
@@ -31,6 +33,11 @@ def create_app(app_settings: Settings = settings) -> FastAPI:
         secret_key=secret,
         same_site="lax",
         https_only=app_settings.session_cookie_secure,
+    )
+    app.mount(
+        "/static",
+        StaticFiles(directory=Path(__file__).parent / "web" / "static"),
+        name="static",
     )
     app.include_router(auth_router)
 
