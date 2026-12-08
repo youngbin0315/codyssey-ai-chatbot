@@ -6,8 +6,18 @@ from tempfile import TemporaryDirectory
 from fastapi.testclient import TestClient
 
 from app.config import Settings
+from app.chat.contracts import ChatTurn
+from app.chat.wiring import get_chat_backend
 from app.db import connect_db
 from app.main import create_app
+
+
+class EmptyChatBackend:
+    def ask(self, *, user_id: int, question: str, request_id: str) -> ChatTurn:
+        raise NotImplementedError
+
+    def history(self, *, user_id: int, limit: int = 50) -> list[ChatTurn]:
+        return []
 
 
 class SignupTests(unittest.TestCase):
@@ -19,7 +29,10 @@ class SignupTests(unittest.TestCase):
             session_secret="test-session-secret-for-signup",
             _env_file=None,
         )
-        self.client = TestClient(create_app(settings))
+        self.app = create_app(settings)
+        self.app.dependency_overrides[get_chat_backend] = EmptyChatBackend
+        self.addCleanup(self.app.dependency_overrides.pop, get_chat_backend, None)
+        self.client = TestClient(self.app)
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
 

@@ -4,7 +4,37 @@
 
 {% block content %}
   <h1>채팅</h1>
-  <p>채팅 화면을 준비하고 있어요.</p>
+  {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="/chat" class="question-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="question">무엇이 궁금한가요?</label>
+    <textarea id="question" name="question" rows="4" maxlength="2000" required></textarea>
+    <button type="submit">질문 보내기</button>
+  </form>
+
+  <section class="conversation" aria-label="대화 이력">
+    <h2>이전 대화</h2>
+    {% if turns %}
+      <ol class="turn-list">
+        {% for turn in turns %}
+          <li class="turn">
+            <article class="message question">
+              <h3>질문</h3>
+              <p>{{ turn.question }}</p>
+            </article>
+            <article class="message answer">
+              <h3>답변</h3>
+              <p>{{ turn.answer }}</p>
+              <time datetime="{{ turn.created_at }}">{{ turn.created_at }}</time>
+            </article>
+          </li>
+        {% endfor %}
+      </ol>
+    {% else %}
+      <p class="empty-state">아직 대화가 없어요. 첫 질문을 보내보세요.</p>
+    {% endif %}
+  </section>
+
   <form method="post" action="/logout">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button type="submit">로그아웃</button>

@@ -9,6 +9,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from app.config import Settings, settings
 from app.db import init_db
 from app.web.auth_routes import router as auth_router
+from app.web.chat_routes import router as chat_router
 
 
 @asynccontextmanager
@@ -40,6 +41,7 @@ def create_app(app_settings: Settings = settings) -> FastAPI:
         name="static",
     )
     app.include_router(auth_router)
+    app.include_router(chat_router)
 
     @app.get("/health")
     def health() -> dict[str, str]:
