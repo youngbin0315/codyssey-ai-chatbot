@@ -20,7 +20,8 @@ class SignupTests(unittest.TestCase):
             _env_file=None,
         )
         self.client = TestClient(create_app(settings))
-        self.addCleanup(self.client.close)
+        self.client.__enter__()
+        self.addCleanup(self.client.__exit__, None, None, None)
 
     def csrf_token(self) -> str:
         response = self.client.get("/signup")
@@ -28,6 +29,17 @@ class SignupTests(unittest.TestCase):
         match = re.search(r'name="csrf_token" value="([^"]+)"', response.text)
         self.assertIsNotNone(match)
         return match.group(1)
+
+    def token_from(self, path: str) -> str:
+        response = self.client.get(path)
+        self.assertEqual(response.status_code, 200)
+        match = re.search(r'name="csrf_token" value="([^"]+)"', response.text)
+        self.assertIsNotNone(match)
+        return match.group(1)
+
+    def create_account(self) -> None:
+        response = self.submit_signup("student_1", "a-long-password")
+        self.assertEqual(response.status_code, 303)
 
     def submit_signup(self, username: str, password: str, token: str | None = None):
         return self.client.post(
@@ -86,4 +98,44 @@ class SignupTests(unittest.TestCase):
         with connect_db(Path(self.temp.name) / "test.sqlite3") as connection:
             count = connection.execute("SELECT COUNT(*) AS count FROM users").fetchone()["count"]
         self.assertEqual(count, 0)
+
+    def test_login_replaces_csrf_token_and_session_persists_on_protected_page(self):
+        self.create_account()
+        old_token = self.token_from("/login")
+
+        response = self.client.post(
+            "/login",
+            data={"username": "student_1", "password": "a-long-password", "csrf_token": old_token},
+            follow_redirects=False,
+        )
+
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "/chat")
+        chat_response = self.client.get("/chat", follow_redirects=False)
+        self.assertEqual(chat_response.status_code, 200)
+        new_token = re.search(r'name="csrf_token" value="([^"]+)"', chat_response.text).group(1)
+        self.assertNotEqual(old_token, new_token)
+
+    def test_logout_clears_session_and_invalid_csrf_is_rejected(self):
+        self.create_account()
+        token = self.token_from("/login")
+        self.client.post(
+            "/login",
+            data={"username": "student_1", "password": "a-long-password", "csrf_token": token},
+            follow_redirects=False,
+        )
+        logout_token = self.token_from("/chat")
+
+        invalid = self.client.post("/logout", data={"csrf_token": "invalid"}, follow_redirects=False)
+        self.assertEqual(invalid.status_code, 403)
+        self.assertEqual(self.client.get("/chat", follow_redirects=False).status_code, 200)
+
+        response = self.client.post(
+            "/logout", data={"csrf_token": logout_token}, follow_redirects=False
+        )
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "/login")
+        protected = self.client.get("/chat", follow_redirects=False)
+        self.assertEqual(protected.status_code, 303)
+        self.assertEqual(protected.headers["location"], "/login")
 

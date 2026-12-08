@@ -1,10 +1,11 @@
 import sqlite3
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from app.auth.repository import create_user, get_user_by_username, is_duplicate_username_error
+from app.auth.dependencies import require_session_user_id
 from app.auth.security import csrf_token_for, hash_password, verify_csrf_token, verify_password
 
 
@@ -58,6 +59,16 @@ def signup_page(request: Request) -> HTMLResponse:
 @router.get("/")
 def home(request: Request) -> RedirectResponse:
     return RedirectResponse("/chat" if request.session.get("user_id") else "/login", status_code=303)
+
+
+@router.get("/chat", response_class=HTMLResponse)
+def chat_page(request: Request, user_id: int = Depends(require_session_user_id)) -> HTMLResponse:
+    # The full chat SSR flow is added in the next A stage; keep this route protected now.
+    return templates.TemplateResponse(
+        request=request,
+        name="chat.html",
+        context={"csrf_token": csrf_token_for(request), "user_id": user_id},
+    )
 
 
 @router.get("/login", response_class=HTMLResponse)
