@@ -19,18 +19,22 @@ class ChatHistoryResponse(BaseModel):
     items: list[ChatRecordResponse]
 
 
+def require_api_user_id(request: Request) -> int:
+    user_id = request.session.get("user_id")
+    if isinstance(user_id, int) and not isinstance(user_id, bool) and user_id > 0:
+        return user_id
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="로그인이 필요해요.",
+    )
+
+
 @router.get("/api/me/chats", response_model=ChatHistoryResponse)
 def my_chats(
     request: Request,
+    user_id: int = Depends(require_api_user_id),
     backend: ChatBackend = Depends(get_chat_backend),
 ) -> ChatHistoryResponse:
-    user_id = request.session.get("user_id")
-    if not isinstance(user_id, int) or isinstance(user_id, bool) or user_id <= 0:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="로그인이 필요해요.",
-        )
-
     try:
         turns = backend.history(user_id=user_id, limit=50)[:50]
     except Exception:

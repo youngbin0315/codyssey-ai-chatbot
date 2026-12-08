@@ -209,6 +209,7 @@ class ChatPageTests(unittest.TestCase):
         self.assertEqual(self.backend.ask_calls, [])
 
     def test_chat_records_api_requires_login(self):
+        self.app.dependency_overrides.pop(get_chat_backend)
         response = self.client.get("/api/me/chats")
 
         self.assertEqual(response.status_code, 401)
