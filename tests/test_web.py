@@ -79,6 +79,7 @@ class FakeChatBackend:
     def __init__(self):
         self.history_by_user = {}
         self.history_calls = []
+        self.history_error = None
         self.ask_calls = []
         self.ask_error = None
 
@@ -90,6 +91,8 @@ class FakeChatBackend:
 
     def history(self, *, user_id: int, limit: int = 50) -> list[ChatTurn]:
         self.history_calls.append((user_id, limit))
+        if self.history_error is not None:
+            raise self.history_error
         return list(self.history_by_user.get(user_id, []))
 
 
@@ -204,6 +207,61 @@ class ChatPageTests(unittest.TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertIn("요청을 확인할 수 없어요", response.text)
         self.assertEqual(self.backend.ask_calls, [])
+
+    def test_chat_records_api_requires_login(self):
+        response = self.client.get("/api/me/chats")
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json(), {"detail": "로그인이 필요해요."})
+        self.assertEqual(self.backend.history_calls, [])
+
+    def test_chat_records_api_uses_session_user_and_returns_latest_fifty_in_contract_shape(self):
+        self.create_account("student_one")
+        self.create_account("student_two")
+        self.backend.history_by_user = {
+            1: [
+                ChatTurn(
+                    id=index,
+                    question=f"question {index}",
+                    answer=f"answer {index}",
+                    created_at=f"2026-12-07T10:{index % 60:02d}:00.000Z",
+                )
+                for index in range(60, 0, -1)
+            ],
+            2: [ChatTurn(99, "other user's question", "private answer", "2026-12-07T00:00:00.000Z")],
+        }
+        self.login_as("student_one")
+
+        response = self.client.get("/api/me/chats?user_id=2")
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(set(payload), {"items"})
+        self.assertEqual(len(payload["items"]), 50)
+        self.assertEqual(
+            set(payload["items"][0]), {"id", "question", "answer", "created_at"}
+        )
+        self.assertEqual(payload["items"][0], {
+            "id": 60,
+            "question": "question 60",
+            "answer": "answer 60",
+            "created_at": "2026-12-07T10:00:00.000Z",
+        })
+        self.assertEqual(payload["items"][-1]["id"], 11)
+        self.assertNotIn("private answer", response.text)
+        self.assertEqual(self.backend.history_calls, [(1, 50)])
+
+    def test_chat_records_api_returns_generic_500_on_history_failure(self):
+        self.create_account("student_one")
+        self.login_as("student_one")
+        self.backend.history_error = RuntimeError("C:/private/path API_KEY=secret")
+
+        response = self.client.get("/api/me/chats")
+
+        self.assertEqual(response.status_code, 500)
+        self.assertNotIn("C:/private/path", response.text)
+        self.assertNotIn("API_KEY", response.text)
+        self.assertNotIn("secret", response.text)
 
     def test_backend_errors_use_fixed_status_and_safe_messages(self):
         error_cases = (

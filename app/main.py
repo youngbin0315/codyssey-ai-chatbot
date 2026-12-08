@@ -10,6 +10,7 @@ from app.config import Settings, settings
 from app.db import init_db
 from app.web.auth_routes import router as auth_router
 from app.web.chat_routes import router as chat_router
+from app.web.records_routes import router as records_router
 
 
 @asynccontextmanager
@@ -42,6 +43,7 @@ def create_app(app_settings: Settings = settings) -> FastAPI:
     )
     app.include_router(auth_router)
     app.include_router(chat_router)
+    app.include_router(records_router)
 
     @app.get("/health")
     def health() -> dict[str, str]:
