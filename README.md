@@ -46,12 +46,79 @@ python -m uvicorn app.main:app --reload
 
 실제 값은 로컬 `.env`나 배포 환경 변수에 설정한다. Git에는 `.env.example`만 올린다.
 
-## 배포와 검증
+## Linux 배포
 
-Linux에서 의존성을 설치하고 외부 HTTPS를 `python -m uvicorn app.main:app --host 0.0.0.0 --port 8000`에 연결한다. 프로세스 관리자에서 실행하고 영속 저장소를 연결한다. 평가 전 아래 순서로 확인한다.
+### 배포 전 준비
 
-1. 외부 네트워크에서 `/health`와 로그인 페이지를 연다.
-2. 계정 1로 가입·로그인 → 질문 → “방금 뭐 물어봤지?” → 기록 조회를 확인한다.
-3. 계정 2에서는 계정 1 기록이 보이지 않는지, 로그아웃 후 `/chat`와 기록 API가 차단되는지 확인한다.
-4. 빈 질문·AI 타임아웃·AI 오류를 시험하고 화면 오류와 서버 로그를 확인한다. 성공한 요청은 `request_id`로 요청 수신부터 DB 저장까지 따라간다.
-5. 재시작 후 대화 기록을 확인하고, 실제 배포 URL과 절차, 두 사람의 기여 요약 및 PR 링크를 README에 기록한다.
+- Python 3.12가 설치된 Linux 서버와 외부 HTTPS 도메인을 준비한다.
+- B의 `build_chat_backend(settings)` 구현이 `main`에 병합되고 A의 앱 lifespan에서 backend를 등록하는지 확인한다. 이 연결이 빠지면 로그인 사용자의 `/chat` 및 기록 API 요청이 `503`을 반환한다.
+- 배포 주소는 현재 **미정**이다. 도메인과 HTTPS 인증서가 연결되고 외부에서 `/health`를 확인하기 전에는 배포 완료로 표시하지 않는다.
+
+### 서버 설치
+
+아래 예시는 앱을 `/opt/codyssey-ai-chatbot`에 두고 SQLite를 `/var/lib/codyssey-ai-chatbot`에 보관한다. 실제 서버의 사용자와 설치 경로에 맞게 조정한다.
+
+~~~bash
+sudo useradd --system --home /opt/codyssey-ai-chatbot --shell /usr/sbin/nologin codyssey
+sudo install -d -o codyssey -g codyssey /var/lib/codyssey-ai-chatbot
+sudo git clone https://github.com/youngbin0315/codyssey-ai-chatbot.git /opt/codyssey-ai-chatbot
+sudo chown -R codyssey:codyssey /opt/codyssey-ai-chatbot
+sudo -u codyssey python3.12 -m venv /opt/codyssey-ai-chatbot/.venv
+sudo -u codyssey /opt/codyssey-ai-chatbot/.venv/bin/python -m pip install -r /opt/codyssey-ai-chatbot/requirements.txt
+~~~
+
+`python3.12 --version`으로 Python 버전을 확인한다. 배포할 코드가 `main`에 병합됐는지도 확인한다.
+
+### 환경 변수와 비밀값
+
+`/etc/codyssey-ai-chatbot.env`를 서버에서 만들고 권한을 `600`으로 설정한다. 이 파일은 Git에 추가하지 않는다. 아래 값은 설명용 자리표시자이므로 실제 서버에서 교체한다.
+
+~~~bash
+sudo install -o root -g root -m 600 /dev/null /etc/codyssey-ai-chatbot.env
+sudoedit /etc/codyssey-ai-chatbot.env
+~~~
+
+~~~dotenv
+DATABASE_PATH=/var/lib/codyssey-ai-chatbot/chat.sqlite3
+SESSION_SECRET=<generate-a-private-random-value>
+SESSION_COOKIE_SECURE=true
+AI_API_KEY=<provider-key>
+AI_BASE_URL=https://api.openai.com/v1
+AI_MODEL=<model-id>
+AI_TIMEOUT_SECONDS=25
+CHAT_HISTORY_TURNS=3
+~~~
+
+세션 키는 서버에서 `python3.12 -c 'import secrets; print(secrets.token_urlsafe(32))'`로 생성한다. `AI_API_KEY`와 실제 세션 키는 비밀값 관리 도구나 서버 환경 변수로만 전달한다. `.env.example`에는 실제 비밀값을 넣지 않는다. 서비스 사용자가 `/var/lib/codyssey-ai-chatbot`에 쓸 수 있어야 SQLite 파일이 유지된다.
+
+### systemd로 실행
+
+저장소의 `deploy/codyssey-ai-chatbot.service`를 `/etc/systemd/system/`에 설치한다. 서비스 파일은 Uvicorn을 `127.0.0.1:8000`에만 바인딩한다. Nginx 또는 관리형 프록시에서 HTTPS를 종료하고 요청을 이 주소로 전달한다.
+
+~~~bash
+sudo install -m 644 deploy/codyssey-ai-chatbot.service /etc/systemd/system/codyssey-ai-chatbot.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now codyssey-ai-chatbot
+sudo systemctl status codyssey-ai-chatbot
+~~~
+
+HTTPS 프록시는 `Host`, `X-Forwarded-For`, `X-Forwarded-Proto` 헤더를 전달하도록 설정한다. 외부 HTTPS 요청의 쿠키에서 `Secure`, `HttpOnly`, `SameSite=lax` 속성을 확인한다. `SESSION_COOKIE_SECURE=true` 설정은 HTTPS를 통해서만 세션 쿠키가 전달되게 한다.
+
+### 외부 및 영속성 확인
+
+외부 네트워크에서 다음 명령을 실행한다. `YOUR_DOMAIN`은 실제 TLS 인증서가 연결된 도메인으로 바꾼다.
+
+~~~bash
+curl -fsS https://YOUR_DOMAIN/health
+~~~
+
+응답이 `{"status":"ok"}`인지 확인한다. 이후 회원가입·로그인·질문·기록 조회를 하고, 서비스를 재시작한 뒤 같은 계정의 기록이 남아 있는지 확인한다. 로그아웃 상태의 `/chat`은 `/login`으로 이동하고 `/api/me/chats`는 `401`이어야 한다. 다른 계정의 기록이 노출되지 않는지도 확인한다.
+
+| 배포 항목 | 현재 상태 |
+|---|---|
+| 외부 HTTPS URL | 미정, 아직 확인하지 않음 |
+| 외부 `/health` 응답 | 미확인 |
+| 재시작 후 SQLite 기록 유지 | 배포 후 확인 필요 |
+| Secure 쿠키 | 운영 환경에서 `SESSION_COOKIE_SECURE=true`로 설정 후 확인 필요 |
+
+외부 URL과 접근 결과를 실제로 확인한 뒤 이 표와 평가용 URL을 갱신한다. 서버 로그에는 비밀값이나 대화 원문을 남기지 않는다.
