@@ -1,31 +1,53 @@
-from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, Form, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from app.auth.dependencies import require_session_user_id
-from app.auth.security import csrf_token_for
+from app.auth.security import csrf_token_for, verify_csrf_token
 from app.chat.contracts import ChatBackend, ChatError
 from app.chat.wiring import get_chat_backend
 
 
 router = APIRouter()
 templates = Jinja2Templates(directory="app/web/templates")
+_ERROR_MESSAGES = {
+    "INVALID_QUESTION": (422, "질문은 공백을 제외하고 1~2,000자로 입력해 주세요."),
+    "AI_UNCONFIGURED": (503, "AI 기능이 아직 설정되지 않았어요."),
+    "AI_FAILURE": (502, "답변을 가져오지 못했어요. 잠시 후 다시 시도해 주세요."),
+    "AI_TIMEOUT": (504, "응답 시간이 초과됐어요. 다시 시도해 주세요."),
+}
+_GENERIC_ERROR = "요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요."
 
 
-@router.get("/chat", response_class=HTMLResponse)
-def chat_page(
+def _safe_chat_error(chat_error: ChatError) -> tuple[int, str]:
+    if chat_error.code in _ERROR_MESSAGES:
+        return _ERROR_MESSAGES[chat_error.code]
+    if chat_error.code.startswith("DB_"):
+        return 500, _GENERIC_ERROR
+    return 500, _GENERIC_ERROR
+
+
+def _render_chat(
     request: Request,
-    user_id: int = Depends(require_session_user_id),
-    backend: ChatBackend = Depends(get_chat_backend),
+    *,
+    backend: ChatBackend,
+    user_id: int,
+    status_code: int = 200,
+    error: str | None = None,
+    question: str = "",
 ) -> HTMLResponse:
     try:
         turns = list(reversed(backend.history(user_id=user_id, limit=50)))
-        error = None
-        status_code = 200
-    except ChatError as chat_error:
+    except ChatError as history_error:
         turns = []
-        error = chat_error.message
-        status_code = chat_error.status_code
+        if error is None:
+            status_code, error = _safe_chat_error(history_error)
+    except Exception:
+        turns = []
+        if error is None:
+            status_code, error = 500, _GENERIC_ERROR
 
     return templates.TemplateResponse(
         request=request,
@@ -34,6 +56,58 @@ def chat_page(
             "csrf_token": csrf_token_for(request),
             "turns": turns,
             "error": error,
+            "question": question,
         },
         status_code=status_code,
     )
+
+
+@router.get("/chat", response_class=HTMLResponse)
+def chat_page(
+    request: Request,
+    user_id: int = Depends(require_session_user_id),
+    backend: ChatBackend = Depends(get_chat_backend),
+) -> HTMLResponse:
+    return _render_chat(request, backend=backend, user_id=user_id)
+
+
+@router.post("/chat", response_class=HTMLResponse)
+def submit_question(
+    request: Request,
+    question: str = Form(default=""),
+    csrf_token: str = Form(default=""),
+    user_id: int = Depends(require_session_user_id),
+    backend: ChatBackend = Depends(get_chat_backend),
+) -> Response:
+    if not verify_csrf_token(request.session.get("csrf_token"), csrf_token):
+        return _render_chat(
+            request,
+            backend=backend,
+            user_id=user_id,
+            status_code=403,
+            error="요청을 확인할 수 없어요. 페이지를 새로고침해 주세요.",
+            question=question,
+        )
+
+    try:
+        backend.ask(user_id=user_id, question=question, request_id=str(uuid4()))
+    except ChatError as chat_error:
+        status_code, error = _safe_chat_error(chat_error)
+        return _render_chat(
+            request,
+            backend=backend,
+            user_id=user_id,
+            status_code=status_code,
+            error=error,
+            question=question,
+        )
+    except Exception:
+        return _render_chat(
+            request,
+            backend=backend,
+            user_id=user_id,
+            status_code=500,
+            error=_GENERIC_ERROR,
+            question=question,
+        )
+    return RedirectResponse("/chat", status_code=303)

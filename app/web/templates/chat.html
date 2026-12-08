@@ -8,7 +8,7 @@
   <form method="post" action="/chat" class="question-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label for="question">무엇이 궁금한가요?</label>
-    <textarea id="question" name="question" rows="4" maxlength="2000" required></textarea>
+    <textarea id="question" name="question" rows="4" maxlength="2000" required>{{ question }}</textarea>
     <button type="submit">질문 보내기</button>
   </form>
 

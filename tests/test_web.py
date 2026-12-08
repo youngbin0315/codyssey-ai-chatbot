@@ -1,12 +1,13 @@
 import re
 import unittest
+from uuid import UUID
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from fastapi.testclient import TestClient
 
 from app.config import Settings
-from app.chat.contracts import ChatTurn
+from app.chat.contracts import ChatError, ChatTurn
 from app.chat.wiring import get_chat_backend
 from app.main import create_app
 
@@ -78,9 +79,14 @@ class FakeChatBackend:
     def __init__(self):
         self.history_by_user = {}
         self.history_calls = []
+        self.ask_calls = []
+        self.ask_error = None
 
     def ask(self, *, user_id: int, question: str, request_id: str) -> ChatTurn:
-        raise NotImplementedError
+        self.ask_calls.append((user_id, question, request_id))
+        if self.ask_error is not None:
+            raise self.ask_error
+        return ChatTurn(10, question, "테스트 답변", "2026-12-08T12:00:00Z")
 
     def history(self, *, user_id: int, limit: int = 50) -> list[ChatTurn]:
         self.history_calls.append((user_id, limit))
@@ -165,3 +171,65 @@ class ChatPageTests(unittest.TestCase):
         self.assertEqual(response.status_code, 303)
         self.assertEqual(response.headers["location"], "/login")
         self.assertEqual(self.backend.history_calls, [])
+
+    def test_question_submission_calls_backend_and_redirects(self):
+        self.create_account("student_one")
+        self.login_as("student_one")
+        page = self.client.get("/chat")
+        token = self.csrf_from(page)
+
+        response = self.client.post(
+            "/chat",
+            data={"question": "FastAPI란 무엇인가요?", "csrf_token": token},
+            follow_redirects=False,
+        )
+
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "/chat")
+        self.assertEqual(len(self.backend.ask_calls), 1)
+        user_id, question, request_id = self.backend.ask_calls[0]
+        self.assertEqual((user_id, question), (1, "FastAPI란 무엇인가요?"))
+        UUID(request_id)
+
+    def test_question_submission_rejects_invalid_csrf(self):
+        self.create_account("student_one")
+        self.login_as("student_one")
+
+        response = self.client.post(
+            "/chat",
+            data={"question": "질문", "csrf_token": "invalid"},
+            follow_redirects=False,
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("요청을 확인할 수 없어요", response.text)
+        self.assertEqual(self.backend.ask_calls, [])
+
+    def test_backend_errors_use_fixed_status_and_safe_messages(self):
+        error_cases = (
+            ("INVALID_QUESTION", 422, "질문은 공백을 제외하고 1~2,000자로 입력해 주세요."),
+            ("AI_UNCONFIGURED", 503, "AI 기능이 아직 설정되지 않았어요."),
+            ("AI_FAILURE", 502, "답변을 가져오지 못했어요. 잠시 후 다시 시도해 주세요."),
+            ("AI_TIMEOUT", 504, "응답 시간이 초과됐어요. 다시 시도해 주세요."),
+            ("DB_SAVE_FAILURE", 500, "요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요."),
+        )
+        self.create_account("student_one")
+        self.login_as("student_one")
+
+        for code, expected_status, safe_message in error_cases:
+            with self.subTest(code=code):
+                self.backend.ask_error = ChatError(
+                    code, "C:/private/path AI_API_KEY=top-secret", status_code=500
+                )
+                page = self.client.get("/chat")
+                response = self.client.post(
+                    "/chat",
+                    data={"question": "test question", "csrf_token": self.csrf_from(page)},
+                    follow_redirects=False,
+                )
+
+                self.assertEqual(response.status_code, expected_status)
+                self.assertIn(safe_message, response.text)
+                self.assertNotIn("C:/private/path", response.text)
+                self.assertNotIn("AI_API_KEY", response.text)
+                self.assertNotIn("top-secret", response.text)
