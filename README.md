@@ -26,9 +26,11 @@ python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 cp .env.example .env
+# .env의 SESSION_SECRET을 생성한 임의의 긴 값으로 설정한 뒤 실행
 python -m uvicorn app.main:app --reload
 ~~~
 
+`SESSION_SECRET`이 비어 있으면 앱 시작을 거부한다.
 `curl -fsS http://127.0.0.1:8000/health` 응답은 `{"status":"ok"}`다. 앱 시작 시 SQLite 스키마가 생성된다.
 
 | 변수 | 설정 |
