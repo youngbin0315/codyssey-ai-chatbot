@@ -1,10 +1,15 @@
 import json
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import httpx
 
 from app.chat.contracts import ChatError
 from app.chat.provider import AIProvider
+from app.chat.repository import ChatRepository
+from app.chat.service import ChatService
+from app.db import connect_db, init_db
 
 
 class AIProviderTests(unittest.TestCase):
@@ -60,3 +65,56 @@ class AIProviderTests(unittest.TestCase):
                     self.make_provider(lambda _: response).complete([])
                 self.assertEqual((error.exception.code, error.exception.status_code), ("AI_FAILURE", 502))
                 self.assertNotIn("internal provider error", error.exception.message)
+
+
+class ChatServiceTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name) / "chat.sqlite3"
+        init_db(self.path)
+        with connect_db(self.path) as connection:
+            connection.executemany(
+                "INSERT INTO users (id, username, password_hash) VALUES (?, ?, ?)",
+                [(1, "first", "fixture"), (2, "second", "fixture")],
+            )
+        self.repository = ChatRepository(self.path)
+
+    def test_stores_answers_and_sends_only_the_users_latest_turns_in_order(self):
+        calls = []
+
+        def complete(messages):
+            calls.append(messages)
+            return f"답변 {len(calls)}"
+
+        backend = ChatService(self.repository, complete, history_turns=2)
+        backend.ask(user_id=1, question="첫 질문", request_id="first")
+        second = backend.ask(user_id=1, question="둘째 질문", request_id="second")
+        backend.ask(user_id=2, question="다른 계정 질문", request_id="other")
+        third = backend.ask(user_id=1, question="셋째 질문", request_id="third")
+        fourth = backend.ask(user_id=1, question="  직전에 무엇을 물었어?  ", request_id="fourth")
+
+        self.assertEqual(calls[2], [{"role": "user", "content": "다른 계정 질문"}])
+        self.assertEqual(
+            calls[4],
+            [
+                {"role": "user", "content": second.question},
+                {"role": "assistant", "content": second.answer},
+                {"role": "user", "content": third.question},
+                {"role": "assistant", "content": third.answer},
+                {"role": "user", "content": fourth.question},
+            ],
+        )
+        self.assertEqual(fourth.question, "직전에 무엇을 물었어?")
+        self.assertEqual(fourth.answer, "답변 5")
+        self.assertTrue(fourth.created_at.endswith("Z"))
+        self.assertEqual(backend.history(user_id=1, limit=2), [fourth, third])
+        self.assertEqual([turn.question for turn in backend.history(user_id=2)], ["다른 계정 질문"])
+
+    def test_caps_history_at_fifty(self):
+        for number in range(51):
+            self.repository.save(user_id=1, question=str(number), answer="답변")
+        backend = ChatService(self.repository, lambda _: "unused", history_turns=3)
+        records = backend.history(user_id=1, limit=100)
+        self.assertEqual(len(records), 50)
+        self.assertEqual((records[0].question, records[-1].question), ("50", "1"))
