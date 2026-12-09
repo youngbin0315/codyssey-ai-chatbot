@@ -2,13 +2,13 @@
 
 코디세이 수강생이 실습 중 막힌 개발 개념을 질문하고, 직전 대화에 이어서 물어보는 웹 챗봇이다. 회원가입 → 로그인 → 질문 → 이어 묻기 → 내 기록 확인이 평가 시나리오다.
 
-현재는 FastAPI 앱 뼈대, SQLite 스키마 초기화, 환경 변수 설정, A/B 연동 계약이 준비돼 있다. 웹 화면·인증·AI 기능은 아래 분담대로 구현한다. 평가용 외부 URL은 배포 후 여기에 적는다.
+FastAPI 앱에서 회원가입, 세션 로그인, Claude 채팅, 최근 대화 문맥 전달, 사용자별 SQLite 기록 조회를 지원한다. 평가용 외부 URL은 배포 검증 후 기록한다.
 
 ## 역할과 Codex 실행
 
 | 담당 | 구현 | 시작 문서 |
 |---|---|---|
-| A · 팀원 | 인증, 세션, Jinja2 SSR 화면과 폼, 라우팅, 배포 | [A 작업 지시](docs/role-a.md) |
+| A · youngbin0315 | 회원가입과 세션·CSRF, Jinja2 화면, 채팅·기록 라우트, 앱 시작 시 백엔드 연결, 코디세이 Claude 통합 검증, Linux 배포 설정 | [A 작업 지시](docs/role-a.md) |
 | B · netrunnerr25 | 입력 검증, AI 연동, 대화 컨텍스트, 사용자별 로그, 운영 로그 | [B 작업 지시](docs/role-b.md) |
 
 각자 저장소를 열고 자기 역할 문서 첫 문단의 프롬프트를 Codex에 붙여넣는다. 저장소 공통 규칙은 [AGENTS.md](AGENTS.md), 파일 소유권과 API·DB 계약은 [아키텍처](docs/architecture.md)에 있다.
@@ -39,12 +39,18 @@ python -m uvicorn app.main:app --reload
 | `SESSION_SECRET` | 세션 서명 키. `python -c 'import secrets; print(secrets.token_urlsafe(32))'`로 생성 |
 | `SESSION_COOKIE_SECURE` | 로컬 HTTP는 `false`, 외부 HTTPS는 `true` |
 | `AI_API_KEY` | AI 제공자가 발급한 키 |
-| `AI_BASE_URL` | OpenAI 호환 API 기본 주소. 기본 `https://api.openai.com/v1` |
+| `AI_BASE_URL` | AI API 기본 주소. 코디세이 Claude는 `https://copa.codyssey.kr/v1`. 기본값은 `https://api.openai.com/v1` |
 | `AI_MODEL` | 사용할 키로 호출 가능한 모델 ID |
 | `AI_TIMEOUT_SECONDS` | HTTPX 타임아웃. 기본 25초 |
 | `CHAT_HISTORY_TURNS` | AI에 보낼 최근 성공 질문·답변 쌍 수. 기본 3쌍 |
 
 실제 값은 로컬 `.env`나 배포 환경 변수에 설정한다. Git에는 `.env.example`만 올린다.
+
+코디세이 Claude로 실행하려면 `AI_API_KEY`에 코디세이에서 발급한 Anthropic 호환 키를 넣고, `AI_BASE_URL=https://copa.codyssey.kr/v1`과 `AI_MODEL=claude-haiku-4`를 설정한다. 앱은 이 조합으로 `/v1/messages`를 호출한다.
+
+## 로컬 검증 결과
+
+`main`의 `f9ff98d`에서 `python -m unittest discover -s tests`로 30개 테스트가 통과했다. 임시 SQLite와 실제 코디세이 Claude 호출로 이어 묻기, 답변 표시, 사용자별 기록 분리, 앱 재시작 후 기록 조회를 확인했다.
 
 ## Linux 배포
 
@@ -83,8 +89,8 @@ DATABASE_PATH=/var/lib/codyssey-ai-chatbot/chat.sqlite3
 SESSION_SECRET=<generate-a-private-random-value>
 SESSION_COOKIE_SECURE=true
 AI_API_KEY=<provider-key>
-AI_BASE_URL=https://api.openai.com/v1
-AI_MODEL=<model-id>
+AI_BASE_URL=https://copa.codyssey.kr/v1
+AI_MODEL=claude-haiku-4
 AI_TIMEOUT_SECONDS=25
 CHAT_HISTORY_TURNS=3
 ~~~
