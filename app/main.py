@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
+from app.chat.wiring import build_chat_backend
 from app.config import Settings, settings
 from app.db import init_db
 from app.web.auth_routes import router as auth_router
@@ -19,6 +20,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if app_settings.session_secret is None or not app_settings.session_secret.get_secret_value().strip():
         raise RuntimeError("SESSION_SECRET must be set before starting the app.")
     init_db(app_settings.database_path)
+    app.state.chat_backend = build_chat_backend(app_settings)
     yield
 
 
