@@ -2,7 +2,9 @@
 
 코디세이 수강생이 실습 중 막힌 개발 개념을 질문하고, 직전 대화에 이어서 물어보는 웹 챗봇이다. 회원가입 → 로그인 → 질문 → 이어 묻기 → 내 기록 확인이 평가 시나리오다.
 
-FastAPI 앱에서 회원가입, 세션 로그인, Claude 채팅, 최근 대화 문맥 전달, 사용자별 SQLite 기록 조회를 지원한다. 평가용 외부 URL은 배포 검증 후 기록한다.
+FastAPI 앱에서 회원가입, 세션 로그인, Claude 채팅, 최근 대화 문맥 전달, 사용자별 SQLite 기록 조회를 지원한다.
+
+평가용 접속 주소는 [챗봇 로그인](https://don-marc-sector-style.trycloudflare.com/login)이다. Cloudflare Quick Tunnel의 임시 주소이며 터널을 재시작하면 새 주소를 확인해야 한다.
 
 ## 역할과 Codex 실행
 
@@ -58,9 +60,18 @@ python -m uvicorn app.main:app --reload
 
 - Python 3.12가 설치된 Linux 서버와 외부 HTTPS 도메인을 준비한다.
 - B의 `build_chat_backend(settings)` 구현이 `main`에 병합되고 A의 앱 lifespan에서 backend를 등록하는지 확인한다. 이 연결이 빠지면 로그인 사용자의 `/chat` 및 기록 API 요청이 `503`을 반환한다.
-- 배포 주소는 현재 **미정**이다. 도메인과 HTTPS 인증서가 연결되고 외부에서 `/health`를 확인하기 전에는 배포 완료로 표시하지 않는다.
 
-### 서버 설치
+### 실제 배포 환경 (AWS EC2)
+
+Amazon Linux 2023의 `ec2-user`로 배포했다. `sudo dnf install -y git python3.12 python3.12-pip`로 준비한 뒤, 최신 `main`을 `/home/ec2-user/codyssey-ai-chatbot`에 체크아웃하고 Python 3.12 가상환경에 `requirements.txt`를 설치했다. 서버의 프로젝트 루트에 권한을 `600`으로 제한한 `.env`를 두고, 아래 환경 변수 예시에서 `DATABASE_PATH`를 `/home/ec2-user/chatbot-data/chat.sqlite3`로 설정했다. DB 디렉터리는 `ec2-user`가 쓸 수 있어야 한다.
+
+EC2의 `codyssey-ai-chatbot.service`는 `User=ec2-user`와 `WorkingDirectory=/home/ec2-user/codyssey-ai-chatbot`을 사용한다. 실행 명령은 `/home/ec2-user/codyssey-ai-chatbot/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`이다.
+
+Cloudflare Quick Tunnel은 같은 EC2의 별도 systemd 서비스 `codyssey-quick-tunnel.service`로 실행한다. 서비스 실행 명령은 `/home/ec2-user/.local/bin/cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8000`이다. 최초 발급 주소와 실행 로그는 `sudo journalctl -u codyssey-quick-tunnel -n 40 --no-pager`로 확인한다. 앱 로그는 `sudo journalctl -u codyssey-ai-chatbot -n 40 --no-pager`로 확인한다.
+
+코드를 다시 배포할 때는 EC2의 프로젝트 경로에서 `git pull --ff-only origin main`으로 갱신하고, 의존성이 변경됐으면 `.venv/bin/python -m pip install -r requirements.txt`를 실행한 뒤 `sudo systemctl restart codyssey-ai-chatbot`으로 앱을 재시작한다. 앱 서비스만 재시작하면 터널 주소를 유지할 수 있다.
+
+### 일반 Linux 서버 설치 예시
 
 아래 예시는 앱을 `/opt/codyssey-ai-chatbot`에 두고 SQLite를 `/var/lib/codyssey-ai-chatbot`에 보관한다. 실제 서버의 사용자와 설치 경로에 맞게 조정한다.
 
@@ -122,9 +133,11 @@ curl -fsS https://YOUR_DOMAIN/health
 
 | 배포 항목 | 현재 상태 |
 |---|---|
-| 외부 HTTPS URL | 미정, 아직 확인하지 않음 |
-| 외부 `/health` 응답 | 미확인 |
-| 재시작 후 SQLite 기록 유지 | 배포 후 확인 필요 |
-| Secure 쿠키 | 운영 환경에서 `SESSION_COOKIE_SECURE=true`로 설정 후 확인 필요 |
+| 외부 HTTPS URL | [챗봇 로그인](https://don-marc-sector-style.trycloudflare.com/login) |
+| 외부 `/health` 응답 | 앱 재시작 후에도 같은 주소에서 `200 OK` 및 `{"status":"ok"}` 확인 |
+| 가입·로그인 및 접근 제어 | 외부 HTTPS에서 가입·로그인과 미로그인 기록 API `401` 확인 |
+| Claude 채팅과 기록 조회 | 실제 답변 표시, 이어 묻기, `/api/me/chats` 조회 및 두 계정의 기록 분리 확인 |
+| 재시작 후 SQLite 기록 유지 | 로컬 검증 완료. EC2에서는 앱 재시작 후 기존 기록 재조회 미검증 |
+| 세션 쿠키 | 외부 HTTPS 로그인에서 `Secure`, `HttpOnly`, `SameSite=lax` 확인 |
 
-외부 URL과 접근 결과를 실제로 확인한 뒤 이 표와 평가용 URL을 갱신한다. 서버 로그에는 비밀값이나 대화 원문을 남기지 않는다.
+터널을 재시작한 경우 새 주소에서 외부 접속을 확인한 뒤 평가용 URL을 갱신한다. 서버 로그에는 비밀값이나 대화 원문을 남기지 않는다.
