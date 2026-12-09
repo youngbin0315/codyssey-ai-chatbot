@@ -16,9 +16,11 @@ from app.db import connect_db, init_db
 
 
 class AIProviderTests(unittest.TestCase):
-    def make_provider(self, handler, *, api_key="test-key", model="test-model"):
+    def make_provider(
+        self, handler, *, api_key="test-key", model="test-model", base_url="https://example.test/v1/"
+    ):
         return AIProvider(
-            base_url="https://example.test/v1/",
+            base_url=base_url,
             api_key=api_key,
             model=model,
             timeout_seconds=7,
@@ -37,6 +39,28 @@ class AIProviderTests(unittest.TestCase):
             return httpx.Response(200, json={"choices": [{"message": {"content": " 답변 "}}]})
 
         self.assertEqual(self.make_provider(respond).complete(messages), "답변")
+
+    def test_codyssey_claude_uses_anthropic_messages(self):
+        messages = [{"role": "user", "content": "FastAPI?"}]
+
+        def respond(request):
+            self.assertEqual(str(request.url), "https://copa.codyssey.kr/v1/messages")
+            self.assertEqual(request.headers["Authorization"], "Bearer test-key")
+            self.assertEqual(request.headers["anthropic-version"], "2023-06-01")
+            payload = json.loads(request.content)
+            self.assertEqual(payload["model"], "claude-haiku-4")
+            self.assertEqual(payload["messages"], messages)
+            self.assertGreater(payload["max_tokens"], 0)
+            return httpx.Response(200, json={"content": [
+                {"type": "thinking", "thinking": "internal"},
+                {"type": "text", "text": " 첫 답변"},
+                {"type": "text", "text": " 이어짐 "},
+            ]})
+
+        provider = self.make_provider(
+            respond, model="claude-haiku-4", base_url="https://copa.codyssey.kr/v1"
+        )
+        self.assertEqual(provider.complete(messages), "첫 답변 이어짐")
 
     def test_unconfigured_ai_does_not_send_request(self):
         for missing in ({"api_key": " "}, {"model": ""}):
