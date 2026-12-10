@@ -54,6 +54,8 @@ python -m uvicorn app.main:app --reload
 
 ## 로컬 검증 결과
 
+날짜 타입 통합 변경은 Python 3.12에서 전체 36개 테스트를 통과했다. 기존 SQLite의 `TEXT` 시각을 `DATETIME`으로 이관하면서 데이터·외래 키·고유 제약·인덱스와 소수점 정밀도를 보존하는지, 이관 오류 시 롤백되는지, API와 화면이 날짜를 직렬화하는지 검증했다. 이 검증은 임시 DB와 모의 AI 응답을 사용했으며 실제 AI 호출이나 운영 DB 이관은 수행하지 않았다.
+
 `main`의 `f9ff98d`에서 `python -m unittest discover -s tests`로 30개 테스트가 통과했다. 임시 SQLite와 실제 코디세이 Claude 호출로 이어 묻기, 답변 표시, 사용자별 기록 분리, 앱 재시작 후 기록 조회를 확인했다.
 
 ## Linux 배포

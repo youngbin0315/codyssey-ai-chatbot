@@ -53,6 +53,7 @@ tests/
   test_auth.py         # A
   test_web.py          # A
   test_chat.py         # B
+  test_db.py           # 공용 날짜 스키마 이관·데이터 보존·롤백 검증
 docs/
   architecture.md
   role-a.md
