@@ -15,6 +15,7 @@ from app.config import Settings
 from app.db import connect_db, init_db
 
 
+# 실제 AI 서버에 요청하지 않고, 모의 응답으로 요청 형식·타임아웃·잘못된 응답 처리를 검증한다.
 class AIClientTests(unittest.TestCase):
     def make_provider(
         self, handler, *, api_key="test-key", model="test-model", base_url="https://example.test/v1/"
@@ -94,6 +95,7 @@ class AIClientTests(unittest.TestCase):
                 self.assertNotIn("internal provider error", error.exception.message)
 
 
+# 테스트마다 임시 SQLite로 사용자별 문맥, 기존 기록 호환성, 실패 시 저장과 로그를 검증한다.
 class ChatServiceTests(unittest.TestCase):
     def setUp(self):
         temp = TemporaryDirectory()
