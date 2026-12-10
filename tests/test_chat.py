@@ -7,7 +7,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 
 from app.chat.contracts import ChatError
-from app.chat.provider import AIProvider
+from app.chat.ai_client import AIClient
 from app.chat.repository import ChatRepository
 from app.chat.service import ChatService
 from app.chat.wiring import build_chat_backend, get_chat_backend
@@ -15,11 +15,11 @@ from app.config import Settings
 from app.db import connect_db, init_db
 
 
-class AIProviderTests(unittest.TestCase):
+class AIClientTests(unittest.TestCase):
     def make_provider(
         self, handler, *, api_key="test-key", model="test-model", base_url="https://example.test/v1/"
     ):
-        return AIProvider(
+        return AIClient(
             base_url=base_url,
             api_key=api_key,
             model=model,
@@ -137,6 +137,29 @@ class ChatServiceTests(unittest.TestCase):
         self.assertTrue(fourth.created_at.endswith("Z"))
         self.assertEqual(backend.history(user_id=1, limit=2), [fourth, third])
         self.assertEqual([turn.question for turn in backend.history(user_id=2)], ["다른 계정 질문"])
+
+    def test_reads_existing_sqlite_rows_and_writes_compatible_records(self):
+        with connect_db(self.path) as connection:
+            connection.execute(
+                """
+                INSERT INTO chat_logs (user_id, question, answer, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (1, "이전 질문", "이전 답변", "2026-12-07T10:00:00.000Z"),
+            )
+
+        existing = self.repository.history(user_id=1, limit=10)[0]
+        self.assertEqual(existing.created_at, "2026-12-07T10:00:00.000Z")
+        self.assertEqual(existing.question, "이전 질문")
+        new = self.repository.save(user_id=1, question="새 질문", answer="새 답변")
+
+        with connect_db(self.path) as connection:
+            row = connection.execute(
+                "SELECT user_id, question, answer, created_at FROM chat_logs WHERE id = ?",
+                (new.id,),
+            ).fetchone()
+        self.assertEqual(tuple(row), (1, "새 질문", "새 답변", new.created_at))
+        self.assertEqual(ChatRepository(self.path).history(user_id=1, limit=10), [new, existing])
 
     def test_caps_history_at_fifty(self):
         for number in range(51):
