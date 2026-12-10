@@ -1,6 +1,9 @@
 from dataclasses import dataclass
 from typing import Protocol
 
+# Keep the shared import path available to existing web routes and callers.
+from app.chat.exceptions import ChatError as ChatError
+
 
 @dataclass(frozen=True)
 class ChatTurn:
@@ -8,16 +11,6 @@ class ChatTurn:
     question: str
     answer: str
     created_at: str
-
-
-class ChatError(Exception):
-    """A safe error that can be shown to the user."""
-
-    def __init__(self, code: str, message: str, status_code: int) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.status_code = status_code
 
 
 class ChatBackend(Protocol):

@@ -4,7 +4,7 @@ from typing import TypedDict
 
 import httpx
 
-from app.chat.contracts import ChatError
+from app.chat.exceptions import ChatError
 
 
 CODYSSEY_API_BASE = "https://copa.codyssey.kr/v1/"

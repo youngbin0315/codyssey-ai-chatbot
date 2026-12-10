@@ -3,7 +3,8 @@ import sqlite3
 from collections.abc import Callable
 from time import perf_counter
 
-from app.chat.contracts import ChatError, ChatTurn
+from app.chat.contracts import ChatTurn
+from app.chat.exceptions import ChatError
 from app.chat.provider import Message
 from app.chat.repository import ChatRepository
 
