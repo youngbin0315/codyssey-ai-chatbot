@@ -35,6 +35,8 @@ python -m uvicorn app.main:app --reload
 `SESSION_SECRET`이 비어 있으면 앱 시작을 거부한다.
 `curl -fsS http://127.0.0.1:8000/health` 응답은 `{"status":"ok"}`다. 앱 시작 시 SQLite 스키마가 생성된다.
 
+`users`와 `chat_logs`의 생성 시각은 `DATETIME`으로 선언하고 앱에서는 UTC 시간대가 있는 Python `datetime`으로 다룬다. JSON API는 ISO 8601 문자열을 반환한다. 기존 `TEXT` 컬럼은 앱 시작 시 자동 이관한다. ID·내용·비밀번호 해시·시각·제약을 보존하며, 잘못된 날짜나 외래 키 오류가 있으면 롤백한다. 기존 DB를 사용하는 배포에서는 서버를 중지하고 DB 파일을 백업한 뒤 새 버전을 시작한다. 날짜 이관·재시작·롤백을 포함한 전체 검증은 `python -m unittest discover -s tests -v`로 실행한다.
+
 | 변수 | 설정 |
 |---|---|
 | `DATABASE_PATH` | 기본 `data/chat.sqlite3`. 배포 시 영속 볼륨 내부의 쓰기 가능한 경로 |

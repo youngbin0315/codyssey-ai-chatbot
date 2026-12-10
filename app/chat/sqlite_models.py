@@ -1,4 +1,6 @@
-from sqlalchemy import FetchedValue, Text
+from datetime import datetime
+
+from sqlalchemy import DateTime, FetchedValue, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -19,4 +21,4 @@ class ChatLogRow(Base):
     question: Mapped[str] = mapped_column(Text)
     answer: Mapped[str] = mapped_column(Text)
     # 타임스탬프는 SQLite의 기존 기본값이 만든다. FetchedValue는 ORM이 그 값을 읽도록 표시한다.
-    created_at: Mapped[str] = mapped_column(Text, server_default=FetchedValue())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=FetchedValue())

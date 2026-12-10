@@ -89,7 +89,7 @@ docs/
 - B는 `app/chat/wiring.py`에 `build_chat_backend(settings: Settings) -> ChatBackend`를 구현한다. A는 이를 앱 lifespan에서 호출해 `app.state.chat_backend`에 할당한다. 초기 통합 전에는 A의 테스트에서 의존성을 교체하고, B는 SQLite 임시 DB와 가짜 HTTP 응답으로 검증한다.
 - `ask(*, user_id: int, question: str, request_id: str) -> ChatTurn`의 `user_id`는 인증 세션으로부터만 온다. SSR 라우트가 UUID를 생성하고 B에 전달한다.
 - `history(*, user_id: int, limit: int = 50) -> list[ChatTurn]`은 최신순이다. A는 HTML에서 순서를 뒤집어 렌더링한다.
-- `ChatTurn`은 `id`, `question`, `answer`, UTC `created_at`을 갖는다. 정책 오류는 `ChatError(code, message, status_code)`로 전달한다.
+- `ChatTurn`은 `id`, `question`, `answer`, UTC 시간대가 있는 `datetime` 타입의 `created_at`을 갖는다. JSON API에서는 ISO 8601 문자열로 직렬화한다. 정책 오류는 `ChatError(code, message, status_code)`로 전달한다.
 
 | 오류 코드 | HTTP | 처리 |
 |---|---|---|
@@ -111,7 +111,7 @@ erDiagram
         INTEGER id PK
         TEXT username UK
         TEXT password_hash
-        TEXT created_at
+        DATETIME created_at
     }
 
     chat_logs {
@@ -119,16 +119,18 @@ erDiagram
         INTEGER user_id FK
         TEXT question
         TEXT answer
-        TEXT created_at
+        DATETIME created_at
     }
 ~~~
 
 | 테이블 | 필드 및 제약 | 사용 |
 |---|---|---|
-| `users` | `id` PK, 고유 `username`, `password_hash`, `created_at` UTC | A가 회원 저장·인증 |
-| `chat_logs` | `id` PK, `user_id` FK, `question`, `answer`, `created_at` UTC, `(user_id,id)` 인덱스 | B가 대화 저장·조회 |
+| `users` | `id` PK, 고유 `username`, `password_hash`, `created_at` DATETIME UTC | A가 회원 저장·인증 |
+| `chat_logs` | `id` PK, `user_id` FK, `question`, `answer`, `created_at` DATETIME UTC, `(user_id,id)` 인덱스 | B가 대화 저장·조회 |
 
 A는 기존 `connect_db(settings.database_path)`로 회원을 관리한다. B는 같은 파일의 기존 `chat_logs` 테이블을 SQLAlchemy로 매핑한다. `app/db.py`가 테이블·외래 키·인덱스를 정의하며 저장 구조는 질문·답변 한 쌍당 한 행이다. B는 인증된 사용자 ID로 조회하고 읽기 세션을 닫은 다음 AI를 호출한다. 응답 저장은 별도 트랜잭션에서 처리한다.
+
+두 테이블의 `created_at` 선언은 `DATETIME`이며 ORM은 `DateTime`으로 읽는다. SQLite 내부에는 UTC ISO 8601 문자열이 저장되고 서비스에는 UTC `datetime`을 전달한다. 앱 시작 시 기존 `TEXT` 컬럼은 한 트랜잭션에서 테이블을 재구성해 이관한다. 회원·대화 ID와 내용, 비밀번호 해시, 시각의 소수점 정밀도, 고유 제약·외래 키·인덱스를 보존하며 기존 오프셋 시각은 UTC로 정규화한다. 날짜가 잘못됐거나 외래 키 무결성이 깨졌으면 전체 이관을 롤백하고 시작을 중단한다. 재시작 시 이미 `DATETIME`이면 재이관하지 않는다.
 
 대화 기록은 사용자 본인의 기록을 확인하고, 다음 질문에 최근 대화 문맥을 전달하고, 답변이 저장됐는지 확인하는 데 사용한다. 로그인 후 `/api/me/chats`를 열거나 [B 검증 및 통합](role-b.md#b-검증-및-통합)의 SQLite 확인 명령을 사용한다.
 

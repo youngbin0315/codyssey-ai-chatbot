@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 
@@ -12,7 +14,7 @@ class ChatRecordResponse(BaseModel):
     id: int
     question: str
     answer: str
-    created_at: str
+    created_at: datetime
 
 
 class ChatHistoryResponse(BaseModel):

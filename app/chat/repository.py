@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import UTC
 from pathlib import Path
 
 from sqlalchemy import create_engine, event, select
@@ -19,7 +20,11 @@ def _enable_foreign_keys(connection: sqlite3.Connection, _record: object) -> Non
 
 # ORM으로 읽은 행을 일반 데이터 객체로 바꾼다. 웹 화면과 서비스는 SQLAlchemy 객체를 받지 않는다.
 def _to_turn(row: ChatLogRow) -> ChatTurn:
-    return ChatTurn(row.id, row.question, row.answer, row.created_at)
+    # SQLite에는 시간대 전용 저장 타입이 없다. DB의 UTC 시각을 시간대 있는 datetime으로 반환한다.
+    created_at = row.created_at
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=UTC)
+    return ChatTurn(row.id, row.question, row.answer, created_at.astimezone(UTC))
 
 
 class ChatRepository:

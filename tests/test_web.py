@@ -1,5 +1,6 @@
 import re
 import unittest
+from datetime import UTC, datetime
 from uuid import UUID
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -87,7 +88,7 @@ class FakeChatBackend:
         self.ask_calls.append((user_id, question, request_id))
         if self.ask_error is not None:
             raise self.ask_error
-        return ChatTurn(10, question, "테스트 답변", "2026-12-08T12:00:00Z")
+        return ChatTurn(10, question, "테스트 답변", datetime(2026, 12, 8, 12, tzinfo=UTC))
 
     def history(self, *, user_id: int, limit: int = 50) -> list[ChatTurn]:
         self.history_calls.append((user_id, limit))
@@ -149,10 +150,10 @@ class ChatPageTests(unittest.TestCase):
         self.create_account("student_two")
         self.backend.history_by_user = {
             1: [
-                ChatTurn(2, "새 질문", "새 답변", "2026-12-08T10:00:00Z"),
-                ChatTurn(1, "이전 질문", "이전 답변", "2026-12-08T09:00:00Z"),
+                ChatTurn(2, "새 질문", "새 답변", datetime(2026, 12, 8, 10, tzinfo=UTC)),
+                ChatTurn(1, "이전 질문", "이전 답변", datetime(2026, 12, 8, 9, tzinfo=UTC)),
             ],
-            2: [ChatTurn(3, "다른 사용자 기록", "보이면 안 돼요", "2026-12-08T11:00:00Z")],
+            2: [ChatTurn(3, "다른 사용자 기록", "보이면 안 돼요", datetime(2026, 12, 8, 11, tzinfo=UTC))],
         }
         self.login_as("student_one")
 
@@ -166,6 +167,7 @@ class ChatPageTests(unittest.TestCase):
         self.assertLess(response.text.index("이전 답변"), response.text.index("새 답변"))
         self.assertNotIn("다른 사용자 기록", response.text)
         self.assertNotIn("보이면 안 돼요", response.text)
+        self.assertIn('datetime="2026-12-08T10:00:00+00:00"', response.text)
         self.assertEqual(self.backend.history_calls, [(1, 50)])
 
     def test_chat_redirects_unauthenticated_visitors_to_login(self):
@@ -225,11 +227,11 @@ class ChatPageTests(unittest.TestCase):
                     id=index,
                     question=f"question {index}",
                     answer=f"answer {index}",
-                    created_at=f"2026-12-07T10:{index % 60:02d}:00.000Z",
+                    created_at=datetime(2026, 12, 7, 10, index % 60, tzinfo=UTC),
                 )
                 for index in range(60, 0, -1)
             ],
-            2: [ChatTurn(99, "other user's question", "private answer", "2026-12-07T00:00:00.000Z")],
+            2: [ChatTurn(99, "other user's question", "private answer", datetime(2026, 12, 7, tzinfo=UTC))],
         }
         self.login_as("student_one")
 
@@ -246,7 +248,7 @@ class ChatPageTests(unittest.TestCase):
             "id": 60,
             "question": "question 60",
             "answer": "answer 60",
-            "created_at": "2026-12-07T10:00:00.000Z",
+            "created_at": "2026-12-07T10:00:00Z",
         })
         self.assertEqual(payload["items"][-1]["id"], 11)
         self.assertNotIn("private answer", response.text)

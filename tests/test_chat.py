@@ -1,5 +1,6 @@
 import json
 import unittest
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -136,7 +137,8 @@ class ChatServiceTests(unittest.TestCase):
         )
         self.assertEqual(fourth.question, "직전에 무엇을 물었어?")
         self.assertEqual(fourth.answer, "답변 5")
-        self.assertTrue(fourth.created_at.endswith("Z"))
+        self.assertIsInstance(fourth.created_at, datetime)
+        self.assertEqual(fourth.created_at.tzinfo, UTC)
         self.assertEqual(backend.history(user_id=1, limit=2), [fourth, third])
         self.assertEqual([turn.question for turn in backend.history(user_id=2)], ["다른 계정 질문"])
 
@@ -151,7 +153,7 @@ class ChatServiceTests(unittest.TestCase):
             )
 
         existing = self.repository.history(user_id=1, limit=10)[0]
-        self.assertEqual(existing.created_at, "2026-12-07T10:00:00.000Z")
+        self.assertEqual(existing.created_at, datetime(2026, 12, 7, 10, tzinfo=UTC))
         self.assertEqual(existing.question, "이전 질문")
         new = self.repository.save(user_id=1, question="새 질문", answer="새 답변")
 
@@ -160,7 +162,8 @@ class ChatServiceTests(unittest.TestCase):
                 "SELECT user_id, question, answer, created_at FROM chat_logs WHERE id = ?",
                 (new.id,),
             ).fetchone()
-        self.assertEqual(tuple(row), (1, "새 질문", "새 답변", new.created_at))
+        self.assertEqual(tuple(row)[:3], (1, "새 질문", "새 답변"))
+        self.assertEqual(datetime.fromisoformat(row["created_at"]), new.created_at)
         self.assertEqual(ChatRepository(self.path).history(user_id=1, limit=10), [new, existing])
 
     def test_caps_history_at_fifty(self):
