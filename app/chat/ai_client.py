@@ -1,6 +1,6 @@
 import httpx
 
-from app.chat.errors import ChatError
+from app.chat.exceptions import ChatError
 from app.chat.types import AIMessage
 
 

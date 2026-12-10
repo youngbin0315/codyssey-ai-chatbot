@@ -8,7 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
-from app.chat.errors import ChatError
+from app.chat.exceptions import ChatError
 from app.chat.sqlite_models import ChatLogRow
 from app.chat.types import ChatTurn
 

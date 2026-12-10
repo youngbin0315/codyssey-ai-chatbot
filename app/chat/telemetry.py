@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from time import perf_counter
 from typing import Literal
 
-from app.chat.errors import ChatError
+from app.chat.exceptions import ChatError
 
 # Uvicorn 로그 계층을 이용해 실행 중인 서버의 로그에서 채팅 사건을 함께 확인할 수 있게 한다.
 logger = logging.getLogger("uvicorn.error.chat")

@@ -41,7 +41,7 @@ app/
     contracts.py       # 공용 · 기존 웹 코드의 import 경로
     interfaces.py      # B · ChatBackend 인터페이스
     types.py           # B · 대화 기록과 AI 메시지 타입
-    errors.py          # B · 채팅 오류 타입
+    exceptions.py      # B · 채팅 예외 타입
     wiring.py          # B · 서비스 조립, 웹 의존성 제공
     service.py         # B · 채팅 처리 순서
     turn_policy.py     # B · 질문 검증과 대화 문맥 구성
