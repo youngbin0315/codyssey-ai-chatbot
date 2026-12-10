@@ -1,7 +1,7 @@
 from fastapi import HTTPException, Request
 
-from app.chat.contracts import ChatBackend
-from app.chat.provider import AIProvider
+from app.chat.ai_client import AIClient
+from app.chat.interfaces import ChatBackend
 from app.chat.repository import ChatRepository
 from app.chat.service import ChatService
 from app.config import Settings
@@ -17,7 +17,7 @@ def get_chat_backend(request: Request) -> ChatBackend:
 
 def build_chat_backend(settings: Settings) -> ChatBackend:
     api_key = settings.ai_api_key.get_secret_value() if settings.ai_api_key else ""
-    provider = AIProvider(
+    client = AIClient(
         base_url=settings.ai_base_url,
         api_key=api_key,
         model=settings.ai_model,
@@ -25,6 +25,6 @@ def build_chat_backend(settings: Settings) -> ChatBackend:
     )
     return ChatService(
         ChatRepository(settings.database_path),
-        provider.complete,
+        client.complete,
         history_turns=settings.chat_history_turns,
     )
