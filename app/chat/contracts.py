@@ -1,26 +1,8 @@
-from dataclasses import dataclass
-from typing import Protocol
+"""Stable imports for the SSR routes and their tests."""
 
+# A의 라우터는 이 경로로 가져온다. 실제 정의는 오류, 인터페이스, 데이터 타입 파일에 각각 있다.
+from app.chat.exceptions import ChatError
+from app.chat.interfaces import ChatBackend
+from app.chat.types import ChatTurn
 
-@dataclass(frozen=True)
-class ChatTurn:
-    id: int
-    question: str
-    answer: str
-    created_at: str
-
-
-class ChatError(Exception):
-    """A safe error that can be shown to the user."""
-
-    def __init__(self, code: str, message: str, status_code: int) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.status_code = status_code
-
-
-class ChatBackend(Protocol):
-    def ask(self, *, user_id: int, question: str, request_id: str) -> ChatTurn: ...
-
-    def history(self, *, user_id: int, limit: int = 50) -> list[ChatTurn]: ...
+__all__ = ["ChatBackend", "ChatError", "ChatTurn"]

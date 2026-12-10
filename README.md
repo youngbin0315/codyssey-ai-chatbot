@@ -1,6 +1,6 @@
 # Codyssey AI Chatbot
 
-코디세이 수강생이 실습 중 막힌 개발 개념을 질문하고, 직전 대화에 이어서 물어보는 웹 챗봇이다. 회원가입 → 로그인 → 질문 → 이어 묻기 → 내 기록 확인이 평가 시나리오다.
+실습 중 막힌 개념을 검색할 때마다 질문의 배경을 다시 설명해야 하는 코디세이 수강생을 위한 웹 챗봇이다. 최근 대화를 이어 받아 후속 질문을 할 수 있다. 회원가입 → 로그인 → 질문 → 이어 묻기 → 내 기록 확인이 평가 시나리오다.
 
 FastAPI 앱에서 회원가입, 세션 로그인, Claude 채팅, 최근 대화 문맥 전달, 사용자별 SQLite 기록 조회를 지원한다.
 
@@ -11,15 +11,15 @@ FastAPI 앱에서 회원가입, 세션 로그인, Claude 채팅, 최근 대화 �
 | 담당 | 구현 | 시작 문서 |
 |---|---|---|
 | A · youngbin0315 | 회원가입과 세션·CSRF, Jinja2 화면, 채팅·기록 라우트, 앱 시작 시 백엔드 연결, 코디세이 Claude 통합 검증, Linux 배포 설정 | [A 작업 지시](docs/role-a.md) |
-| B · netrunnerr25 | 입력 검증, AI 연동, 대화 컨텍스트, 사용자별 로그, 운영 로그 | [B 작업 지시](docs/role-b.md) |
+| B · netrunnerr25 | 질문 검증, AI 연동, 대화 문맥, 사용자별 대화 기록 ORM, 요청별 운영 로그 | [B 작업 지시](docs/role-b.md) |
 
 각자 저장소를 열고 자기 역할 문서 첫 문단의 프롬프트를 Codex에 붙여넣는다. 저장소 공통 규칙은 [AGENTS.md](AGENTS.md), 파일 소유권과 API·DB 계약은 [아키텍처](docs/architecture.md)에 있다.
 
 ## 기술 스택
 
-Python 3.12 · FastAPI · Uvicorn · Jinja2 SSR · HTML 폼/CSS · Starlette 세션 · Argon2 · SQLite · HTTPX · Linux HTTPS 배포.
+Python 3.12 · FastAPI · Uvicorn · Jinja2 SSR · HTML 폼/CSS · Starlette 세션 · Argon2 · SQLite · SQLAlchemy(채팅 기록) · HTTPX · Linux HTTPS 배포.
 
-브라우저가 폼으로 질문을 보내면 FastAPI가 세션을 확인한다. B의 서비스가 SQLite에서 본인 기록을 읽어 AI에 보내고, 응답을 저장한다. 서버가 렌더링한 채팅 화면에서 새 응답을 본다. 로그인한 브라우저에서 `GET /api/me/chats`로 평가용 JSON 기록도 확인할 수 있다.
+브라우저가 폼으로 질문을 보내면 FastAPI가 세션을 확인한다. B의 서비스가 SQLite에서 본인 기록을 읽어 AI에 보내고, 응답을 저장한다. 서버가 렌더링한 채팅 화면에서 새 응답을 본다. 로그인한 브라우저에서 `GET /api/me/chats`로 평가용 JSON 기록도 확인할 수 있다. [DB 구조와 ERD](docs/architecture.md#db와-로그-계약), [SQLite 직접 확인](docs/role-b.md#b-검증-및-통합).
 
 ## 로컬 실행
 
@@ -34,6 +34,8 @@ python -m uvicorn app.main:app --reload
 
 `SESSION_SECRET`이 비어 있으면 앱 시작을 거부한다.
 `curl -fsS http://127.0.0.1:8000/health` 응답은 `{"status":"ok"}`다. 앱 시작 시 SQLite 스키마가 생성된다.
+
+`users`와 `chat_logs`의 생성 시각은 `DATETIME`으로 선언하고 앱에서는 UTC 시간대가 있는 Python `datetime`으로 다룬다. JSON API는 ISO 8601 문자열을 반환한다. 기존 `TEXT` 컬럼은 앱 시작 시 자동 이관한다. ID·내용·비밀번호 해시·시각·제약을 보존하며, 잘못된 날짜나 외래 키 오류가 있으면 롤백한다. 기존 DB를 사용하는 배포에서는 서버를 중지하고 DB 파일을 백업한 뒤 새 버전을 시작한다. 날짜 이관·재시작·롤백을 포함한 전체 검증은 `python -m unittest discover -s tests -v`로 실행한다.
 
 | 변수 | 설정 |
 |---|---|
@@ -51,6 +53,8 @@ python -m uvicorn app.main:app --reload
 코디세이 Claude로 실행하려면 `AI_API_KEY`에 코디세이에서 발급한 Anthropic 호환 키를 넣고, `AI_BASE_URL=https://copa.codyssey.kr/v1`과 `AI_MODEL=claude-haiku-4`를 설정한다. 앱은 이 조합으로 `/v1/messages`를 호출한다.
 
 ## 로컬 검증 결과
+
+날짜 타입 통합 변경은 Python 3.12에서 전체 36개 테스트를 통과했다. 기존 SQLite의 `TEXT` 시각을 `DATETIME`으로 이관하면서 데이터·외래 키·고유 제약·인덱스와 소수점 정밀도를 보존하는지, 이관 오류 시 롤백되는지, API와 화면이 날짜를 직렬화하는지 검증했다. 이 검증은 임시 DB와 모의 AI 응답을 사용했으며 실제 AI 호출이나 운영 DB 이관은 수행하지 않았다.
 
 `main`의 `f9ff98d`에서 `python -m unittest discover -s tests`로 30개 테스트가 통과했다. 임시 SQLite와 실제 코디세이 Claude 호출로 이어 묻기, 답변 표시, 사용자별 기록 분리, 앱 재시작 후 기록 조회를 확인했다.
 

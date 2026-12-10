@@ -1,5 +1,6 @@
 import json
 import unittest
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -7,7 +8,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 
 from app.chat.contracts import ChatError
-from app.chat.provider import AIProvider
+from app.chat.ai_client import AIClient
 from app.chat.repository import ChatRepository
 from app.chat.service import ChatService
 from app.chat.wiring import build_chat_backend, get_chat_backend
@@ -15,11 +16,12 @@ from app.config import Settings
 from app.db import connect_db, init_db
 
 
-class AIProviderTests(unittest.TestCase):
+# 실제 AI 서버에 요청하지 않고, 모의 응답으로 요청 형식·타임아웃·잘못된 응답 처리를 검증한다.
+class AIClientTests(unittest.TestCase):
     def make_provider(
         self, handler, *, api_key="test-key", model="test-model", base_url="https://example.test/v1/"
     ):
-        return AIProvider(
+        return AIClient(
             base_url=base_url,
             api_key=api_key,
             model=model,
@@ -94,6 +96,7 @@ class AIProviderTests(unittest.TestCase):
                 self.assertNotIn("internal provider error", error.exception.message)
 
 
+# 테스트마다 임시 SQLite로 사용자별 문맥, 기존 기록 호환성, 실패 시 저장과 로그를 검증한다.
 class ChatServiceTests(unittest.TestCase):
     def setUp(self):
         temp = TemporaryDirectory()
@@ -134,9 +137,34 @@ class ChatServiceTests(unittest.TestCase):
         )
         self.assertEqual(fourth.question, "직전에 무엇을 물었어?")
         self.assertEqual(fourth.answer, "답변 5")
-        self.assertTrue(fourth.created_at.endswith("Z"))
+        self.assertIsInstance(fourth.created_at, datetime)
+        self.assertEqual(fourth.created_at.tzinfo, UTC)
         self.assertEqual(backend.history(user_id=1, limit=2), [fourth, third])
         self.assertEqual([turn.question for turn in backend.history(user_id=2)], ["다른 계정 질문"])
+
+    def test_reads_existing_sqlite_rows_and_writes_compatible_records(self):
+        with connect_db(self.path) as connection:
+            connection.execute(
+                """
+                INSERT INTO chat_logs (user_id, question, answer, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (1, "이전 질문", "이전 답변", "2026-12-07T10:00:00.000Z"),
+            )
+
+        existing = self.repository.history(user_id=1, limit=10)[0]
+        self.assertEqual(existing.created_at, datetime(2026, 12, 7, 10, tzinfo=UTC))
+        self.assertEqual(existing.question, "이전 질문")
+        new = self.repository.save(user_id=1, question="새 질문", answer="새 답변")
+
+        with connect_db(self.path) as connection:
+            row = connection.execute(
+                "SELECT user_id, question, answer, created_at FROM chat_logs WHERE id = ?",
+                (new.id,),
+            ).fetchone()
+        self.assertEqual(tuple(row)[:3], (1, "새 질문", "새 답변"))
+        self.assertEqual(datetime.fromisoformat(row["created_at"]), new.created_at)
+        self.assertEqual(ChatRepository(self.path).history(user_id=1, limit=10), [new, existing])
 
     def test_caps_history_at_fifty(self):
         for number in range(51):

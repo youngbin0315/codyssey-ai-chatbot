@@ -15,8 +15,8 @@ Codex에 복사할 프롬프트
 | `feat/b-logs` | 요청 단위 로그, 장애·사용자 격리 검증, 실제 AI 설정 및 기록 확인 문서 |
 
 - 첫 작업으로 발급된 모델과 키를 로컬 환경 변수에서 호출해 확인한다. 설정이 없으면 모의 응답 테스트 결과와 실제 호출 여부를 구분한다.
-- `app/chat/repository.py`는 공용 `connect_db`의 짧은 연결을 사용한다. 읽기 후 연결을 닫고 AI를 호출한 뒤 새 쓰기 트랜잭션으로 저장한다.
-- `app/chat/service.py`에서 계약대로 문맥·검증·저장·로그 순서를 구현한다. AI 오류 시 원본 응답을 노출하지 말고 `ChatError`를 전달한다.
+- `app/chat/repository.py`는 기존 SQLite 대화 테이블을 SQLAlchemy로 읽고 쓴다. 읽기 세션을 닫고 AI를 호출한 뒤 새 쓰기 트랜잭션으로 저장한다.
+- `service.py`는 처리 순서를 맡고, `turn_policy.py`는 검증과 문맥을, `ai_client.py`는 제공자 통신을, `telemetry.py`는 처리 로그를 담당한다. AI 오류 시 원본 응답을 노출하지 않고 `ChatError`를 전달한다.
 - `app/chat/wiring.py`에 `build_chat_backend(settings)`를 구현한다. 미설정 상태에서도 기록 조회와 앱 시작은 가능하도록 두고, 질문 시 503을 반환한다. A에게 팩터리 연결에 필요한 PR을 공유한다.
 
 ## 완료 조건
