@@ -28,8 +28,15 @@ app/
   main.py              # A · lifespan, 세션 미들웨어, 라우터 조립
   config.py            # 공용 · 환경 변수
   db.py                # 공용 · SQLite 연결과 초기 스키마
-  auth/                # A · 회원가입, 로그인, 세션과 CSRF
-  web/                 # A · SSR/기록 HTTP 라우트, 템플릿, 정적 파일
+  auth/                # A · 가입·로그인 규칙, 회원 SQL, 비밀번호와 세션 보안
+    service.py         # A · 가입 입력 검증, 중복 처리, 로그인 확인
+  web/
+    routes/            # A · 폼, CSRF 확인, 세션 처리, HTTP 응답
+      auth.py          # A · 가입, 로그인, 로그아웃
+      chat.py          # A · 채팅 화면과 질문 제출
+      chat_history.py  # A · 내 대화 기록 JSON API
+    templates/         # A · Jinja2 HTML
+    static/            # A · CSS
   chat/
     contracts.py       # 공용 · ChatBackend, ChatTurn, ChatError
     wiring.py          # B · 팩터리 구현, 웹 의존성 제공
