@@ -6,7 +6,8 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from app.chat.repository import ChatRepository
-from app.db import _migrate_created_at, connect_db, init_db
+from app.db import _migrate_chat_status, _migrate_created_at, connect_db, init_db
+from app.chat.types import ChatStatus
 
 
 class DatetimeMigrationTests(unittest.TestCase):
@@ -15,7 +16,7 @@ class DatetimeMigrationTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.path = Path(temp.name) / "chat.sqlite3"
 
-    def legacy_database(self, *, timestamp="2026-12-07T19:00:00.123456+09:00", user_id=7):
+    def legacy_database(self, *, timestamp="2026-12-07T19:00:00.123456+09:00", user_id=7, datetime_columns=False):
         with sqlite3.connect(self.path) as connection:
             connection.executescript("""
                 CREATE TABLE users (
@@ -29,7 +30,7 @@ class DatetimeMigrationTests(unittest.TestCase):
                     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
                 );
                 CREATE INDEX chat_logs_user_id_id ON chat_logs(user_id, id);
-            """)
+            """.replace("created_at TEXT", "created_at DATETIME" if datetime_columns else "created_at TEXT"))
             connection.execute("INSERT INTO users VALUES (?, ?, ?, ?)", (7, "student", "stored-hash", timestamp))
             connection.execute("INSERT INTO chat_logs VALUES (?, ?, ?, ?, ?)", (42, user_id, "질문", "답변", timestamp))
 
@@ -62,6 +63,7 @@ class DatetimeMigrationTests(unittest.TestCase):
         repository = ChatRepository(self.path)
         old = repository.history(user_id=7, limit=10)[0]
         self.assertEqual((old.id, old.question, old.answer), (42, "질문", "답변"))
+        self.assertEqual((old.status, old.error_code), (ChatStatus.COMPLETED, None))
         self.assertEqual(old.created_at, datetime(2026, 12, 7, 10, 0, 0, 123456, tzinfo=UTC))
         with connect_db(self.path) as connection:
             user = connection.execute("SELECT * FROM users WHERE id = ?", (7,)).fetchone()
@@ -101,10 +103,52 @@ class DatetimeMigrationTests(unittest.TestCase):
         init_db(self.path)
         self.assert_datetime_schema()
 
-    def assert_legacy_unchanged(self):
+    def test_datetime_database_migrates_status_preserves_data_and_supports_pending(self):
+        self.legacy_database(datetime_columns=True)
+        init_db(self.path)
+        repository = ChatRepository(self.path)
+        old = repository.history(user_id=7, limit=1)[0]
+        self.assertEqual((old.id, old.status, old.answer), (42, ChatStatus.COMPLETED, "답변"))
+        pending = repository.create_pending(user_id=7, question="대기 질문")
+        failed = repository.create_pending(user_id=7, question="실패 질문")
+        repository.fail(user_id=7, chat_id=failed.id, error_code="private-secret")
+        init_db(self.path)
+        rows = repository.history(user_id=7, limit=50)
+        self.assertEqual([row.status for row in rows], [ChatStatus.FAILED, ChatStatus.PENDING, ChatStatus.COMPLETED])
+        self.assertEqual(rows[0].error_code, "INTERNAL_FAILURE")
+        self.assertEqual(rows[1].id, pending.id)
+        self.assert_datetime_schema()
+
+    def test_status_migration_failure_rolls_back_schema_and_rows(self):
+        self.legacy_database(datetime_columns=True)
+        def fail_after_rebuild(connection):
+            _migrate_chat_status(connection)
+            raise RuntimeError("simulated interruption")
+        with patch("app.db._migrate_chat_status", side_effect=fail_after_rebuild):
+            with self.assertRaisesRegex(RuntimeError, "simulated interruption"):
+                init_db(self.path)
+        self.assert_legacy_unchanged(expected_type="DATETIME")
+        init_db(self.path)
+        self.assertEqual(ChatRepository(self.path).history(user_id=7, limit=1)[0].status, ChatStatus.COMPLETED)
+
+    def test_database_rejects_unknown_status_and_inconsistent_answer(self):
+        init_db(self.path)
+        with connect_db(self.path) as connection:
+            connection.execute("INSERT INTO users (id, username, password_hash) VALUES (?, ?, ?)", (7, "student", "hash"))
+            for status, answer, code in (
+                ("unknown", None, None), ("pending", "answer", None),
+                ("completed", None, None), ("completed", "", None),
+                ("failed", None, None), ("completed", "answer", "AI_FAILURE"),
+            ):
+                with self.subTest(status=status, answer=answer, code=code), self.assertRaises(sqlite3.IntegrityError):
+                    connection.execute("INSERT INTO chat_logs (user_id, question, answer, status, error_code) VALUES (?, ?, ?, ?, ?)",
+                                       (7, "질문", answer, status, code))
+
+    def assert_legacy_unchanged(self, expected_type="TEXT"):
         with sqlite3.connect(self.path) as connection:
             for table in ("users", "chat_logs"):
                 columns = {row[1]: row[2] for row in connection.execute(f"PRAGMA table_info({table})")}
-                self.assertEqual(columns["created_at"], "TEXT")
+                self.assertEqual(columns["created_at"], expected_type)
                 self.assertEqual(connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 1)
             self.assertEqual(connection.execute("SELECT count(*) FROM sqlite_master WHERE name LIKE '%datetime_migration%'").fetchone()[0], 0)
+            self.assertEqual(connection.execute("SELECT count(*) FROM sqlite_master WHERE name LIKE '%status_migration%'").fetchone()[0], 0)

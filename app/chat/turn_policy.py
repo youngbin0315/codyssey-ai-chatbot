@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 
 from app.chat.exceptions import ChatError
-from app.chat.types import AIMessage, ChatTurn
+from app.chat.types import AIMessage, ChatStatus, ChatTurn
 
 MAX_QUESTION_LENGTH = 2_000
 
@@ -20,6 +20,8 @@ def build_messages(question: str, recent_turns: Sequence[ChatTurn]) -> list[AIMe
     messages: list[AIMessage] = []
     # DB 조회 결과는 최신순이다. AI에는 오래된 질문·답변부터 전달해 대화 순서를 보존한다.
     for turn in reversed(recent_turns):
+        if turn.status != ChatStatus.COMPLETED or turn.answer is None:
+            continue
         messages.extend(
             [
                 {"role": "user", "content": turn.question},

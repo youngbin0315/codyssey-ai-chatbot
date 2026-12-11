@@ -1,14 +1,17 @@
 import re
+import html
 import unittest
 from datetime import UTC, datetime
 from uuid import UUID
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.chat.contracts import ChatError, ChatTurn
+from app.chat.types import ChatStatus
 from app.chat.wiring import get_chat_backend
 from app.main import create_app
 
@@ -242,13 +245,15 @@ class ChatPageTests(unittest.TestCase):
         self.assertEqual(set(payload), {"items"})
         self.assertEqual(len(payload["items"]), 50)
         self.assertEqual(
-            set(payload["items"][0]), {"id", "question", "answer", "created_at"}
+            set(payload["items"][0]), {"id", "question", "answer", "created_at", "status", "error_code"}
         )
         self.assertEqual(payload["items"][0], {
             "id": 60,
             "question": "question 60",
             "answer": "answer 60",
             "created_at": "2026-12-07T10:00:00Z",
+            "status": "completed",
+            "error_code": None,
         })
         self.assertEqual(payload["items"][-1]["id"], 11)
         self.assertNotIn("private answer", response.text)
@@ -265,6 +270,58 @@ class ChatPageTests(unittest.TestCase):
         self.assertNotIn("C:/private/path", response.text)
         self.assertNotIn("API_KEY", response.text)
         self.assertNotIn("secret", response.text)
+
+    def test_real_backend_keeps_failed_question_after_reload_and_retry(self):
+        # 실제 서비스·저장소를 사용하되 웹 의존성 하나만 교체한다. 외부 AI 호출은 모의 처리한다.
+        backend = self.app.state.chat_backend
+        self.app.dependency_overrides[get_chat_backend] = lambda: backend
+        self.create_account("student_one")
+        self.login_as("student_one")
+        question = '<script>alert("private")</script> & 질문'
+        token = self.csrf_from(self.client.get("/chat"))
+        with patch.object(backend, "complete", side_effect=ChatError("AI_TIMEOUT", "private provider detail", 504)):
+            response = self.client.post("/chat", data={"question": question, "csrf_token": token})
+        self.assertEqual(response.status_code, 504)
+        page = self.client.get("/chat")
+        self.assertIn("질문은 저장되어 있습니다", page.text)
+        self.assertNotIn("<script>", page.text)
+        self.assertNotIn("private provider detail", page.text)
+        retry_question = re.search(r'name="question" value="([^"]+)"', page.text)
+        self.assertIsNotNone(retry_question)
+        self.assertEqual(html.unescape(retry_question.group(1)), question)
+        record = self.client.get("/api/me/chats").json()["items"][0]
+        self.assertEqual((record["status"], record["answer"], record["error_code"]),
+                         ("failed", None, "AI_TIMEOUT"))
+
+        # 재시도 폼도 CSRF 검증을 통과해야 한다.
+        rejected = self.client.post("/chat", data={"question": question, "csrf_token": "invalid"})
+        self.assertEqual(rejected.status_code, 403)
+        self.assertEqual(len(backend.history(user_id=1)), 1)
+        with patch.object(backend, "complete", return_value="재시도 성공") as complete:
+            response = self.client.post("/chat", data={"question": html.unescape(retry_question.group(1)),
+                                                      "csrf_token": self.csrf_from(page)}, follow_redirects=False)
+        self.assertEqual(response.status_code, 303)
+        complete.assert_called_once_with([{"role": "user", "content": question}])
+        records = self.client.get("/api/me/chats").json()["items"]
+        self.assertEqual([record["status"] for record in records], ["completed", "failed"])
+        self.assertIn("재시도 성공", self.client.get("/chat").text)
+
+    def test_pending_is_visible_in_page_and_api_and_is_private(self):
+        backend = self.app.state.chat_backend
+        self.app.dependency_overrides[get_chat_backend] = lambda: backend
+        self.create_account("student_one")
+        self.create_account("student_two")
+        backend.repository.create_pending(user_id=1, question="내 대기 질문")
+        backend.repository.create_pending(user_id=2, question="타인 대기 질문")
+        self.login_as("student_one")
+        page = self.client.get("/chat")
+        self.assertIn("답변 대기 중", page.text)
+        self.assertIn("내 대기 질문", page.text)
+        self.assertNotIn("타인 대기 질문", page.text)
+        records = self.client.get("/api/me/chats?user_id=2").json()["items"]
+        self.assertEqual(len(records), 1)
+        self.assertEqual((records[0]["status"], records[0]["answer"], records[0]["error_code"]),
+                         ("pending", None, None))
 
     def test_backend_errors_use_fixed_status_and_safe_messages(self):
         error_cases = (

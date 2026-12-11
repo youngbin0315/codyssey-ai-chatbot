@@ -21,7 +21,7 @@ Codex에 복사할 프롬프트
 
 ## 완료 조건
 
-첫 질문 저장, 후속 문맥 순서·개수, 계정 간 기록 격리, 공백과 길이 검증, AI 타임아웃·비정상 응답·DB 실패를 확인한다. 로그에서 요청 수신부터 AI와 DB 처리까지 같은 `request_id`로 찾아볼 수 있어야 한다.
+AI 호출 전 pending 질문 저장, 성공/실패 상태 갱신, 실패 질문 보존과 재시도, 완료된 문맥의 순서·개수, 계정 간 기록 격리, 공백과 길이 검증, AI 타임아웃·비정상 응답·DB 실패를 확인한다. 로그에서 요청 수신부터 AI와 DB 처리까지 같은 `request_id`로 찾아볼 수 있어야 한다.
 
 ## B 검증 및 통합
 
@@ -39,4 +39,4 @@ A의 앱 조립에서 기존 lifespan에 `build_chat_backend(app.state.settings)
 python -m sqlite3 data/chat.sqlite3 "SELECT id, user_id, created_at, question, answer FROM chat_logs WHERE user_id = 1 ORDER BY id DESC LIMIT 10;"
 ~~~
 
-서버 로그에서 같은 `request_id`의 요청 수신, AI 호출, 응답 결과, DB 저장 결과를 확인한다. AI 실패 요청은 저장 단계로 진행하지 않는다.
+서버 로그에서 같은 `request_id`의 요청 수신, pending 저장, AI 호출, 응답 결과, 최종 상태 갱신을 확인한다. AI 실패 요청도 질문 행을 남기고 failed로 갱신한다. 최초 질문 저장이 실패하면 AI를 호출하지 않으며, 실패 상태 갱신까지 DB 장애로 실패하면 최초 pending 행을 보존한다. 기존 TEXT/DATETIME 스키마 이관·롤백과 화면·API 재시도까지 포함하려면 `python -m unittest discover -s tests -v`로 전체 검증한다.

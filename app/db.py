@@ -25,13 +25,25 @@ def _create_tables(connection: sqlite3.Connection, *, suffix: str = "") -> None:
                 created_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
             )
     """)
+    _create_chat_table(connection, suffix=suffix)
+
+
+def _create_chat_table(connection: sqlite3.Connection, *, suffix: str = "") -> None:
     connection.execute(f"""
             CREATE TABLE IF NOT EXISTS chat_logs{suffix} (
                 id INTEGER PRIMARY KEY,
                 user_id INTEGER NOT NULL REFERENCES users(id),
                 question TEXT NOT NULL,
-                answer TEXT NOT NULL,
-                created_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+                answer TEXT,
+                created_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                status TEXT NOT NULL DEFAULT 'completed'
+                    CHECK (status IN ('pending', 'completed', 'failed')),
+                error_code TEXT,
+                CHECK (
+                    (status = 'pending' AND answer IS NULL AND error_code IS NULL) OR
+                    (status = 'completed' AND answer IS NOT NULL AND length(trim(answer)) > 0 AND error_code IS NULL) OR
+                    (status = 'failed' AND answer IS NULL AND error_code IS NOT NULL)
+                )
             )
     """)
 
@@ -51,6 +63,8 @@ def _migrate_created_at(connection: sqlite3.Connection) -> None:
         ("users", "id, username, password_hash, created_at"),
         ("chat_logs", "id, user_id, question, answer, created_at"),
     ):
+        if table == "chat_logs" and "status" in columns[table]:
+            fields += ", status, error_code"
         connection.execute(
             f"INSERT INTO {table}_datetime_migration ({fields}) SELECT {fields} FROM {table}"
         )
@@ -74,6 +88,20 @@ def _migrate_created_at(connection: sqlite3.Connection) -> None:
     connection.execute("ALTER TABLE chat_logs_datetime_migration RENAME TO chat_logs")
 
 
+def _migrate_chat_status(connection: sqlite3.Connection) -> None:
+    """Keep old successful pairs as completed and allow unanswered questions."""
+    columns = {row["name"] for row in connection.execute("PRAGMA table_info(chat_logs)")}
+    if "status" in columns:
+        return
+    _create_chat_table(connection, suffix="_status_migration")
+    connection.execute("""
+        INSERT INTO chat_logs_status_migration (id, user_id, question, answer, created_at)
+        SELECT id, user_id, question, answer, created_at FROM chat_logs
+    """)
+    connection.execute("DROP TABLE chat_logs")
+    connection.execute("ALTER TABLE chat_logs_status_migration RENAME TO chat_logs")
+
+
 def init_db(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(path, timeout=5)) as connection:
@@ -85,7 +113,9 @@ def init_db(path: Path) -> None:
             connection.execute("BEGIN IMMEDIATE")
             _create_tables(connection)
             _migrate_created_at(connection)
+            _migrate_chat_status(connection)
             connection.execute("CREATE INDEX IF NOT EXISTS chat_logs_user_id_id ON chat_logs(user_id, id)")
+            connection.execute("CREATE INDEX IF NOT EXISTS chat_logs_user_status_id ON chat_logs(user_id, status, id)")
             if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
                 raise RuntimeError("Database foreign key check failed; migration rolled back.")
             connection.commit()

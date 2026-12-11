@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from app.chat.contracts import ChatBackend
 from app.chat.wiring import get_chat_backend
+from app.chat.types import ChatStatus
 
 
 router = APIRouter()
@@ -13,8 +14,10 @@ router = APIRouter()
 class ChatRecordResponse(BaseModel):
     id: int
     question: str
-    answer: str
+    answer: str | None
     created_at: datetime
+    status: ChatStatus
+    error_code: str | None
 
 
 class ChatHistoryResponse(BaseModel):
@@ -52,6 +55,8 @@ def my_chats(
                 question=turn.question,
                 answer=turn.answer,
                 created_at=turn.created_at,
+                status=turn.status,
+                error_code=turn.error_code,
             )
             for turn in turns
         ]

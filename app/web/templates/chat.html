@@ -24,7 +24,18 @@
             </article>
             <article class="message answer">
               <h3>답변</h3>
-              <p>{{ turn.answer }}</p>
+              {% if turn.status == "completed" %}
+                <p>{{ turn.answer }}</p>
+              {% elif turn.status == "pending" %}
+                <p role="status">답변 대기 중입니다. 처리가 중단된 경우 질문을 다시 보내 주세요.</p>
+              {% else %}
+                <p class="alert">답변을 받지 못했어요. 질문은 저장되어 있습니다. 다시 시도해 주세요.</p>
+                <form method="post" action="/chat">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <input type="hidden" name="question" value="{{ turn.question }}">
+                  <button type="submit">이 질문 다시 보내기</button>
+                </form>
+              {% endif %}
               <time datetime="{{ turn.created_at.isoformat() }}">{{ turn.created_at.isoformat() }}</time>
             </article>
           </li>
