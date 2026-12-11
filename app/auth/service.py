@@ -1,22 +1,9 @@
 import sqlite3
-from enum import Enum, auto
 from pathlib import Path
 
+from app.auth.exceptions import AuthError, AuthFailure
 from app.auth.repository import create_user, get_user_by_username, is_duplicate_username_error
 from app.auth.security import hash_password, verify_password
-
-
-class AuthFailure(Enum):
-    INVALID_INPUT = auto()
-    INVALID_CREDENTIALS = auto()
-    DUPLICATE_USERNAME = auto()
-    STORAGE_FAILURE = auto()
-
-
-class AuthError(Exception):
-    def __init__(self, reason: AuthFailure, message: str) -> None:
-        super().__init__(message)
-        self.reason = reason
 
 
 def register_user(database_path: Path, username: str, password: str) -> None:

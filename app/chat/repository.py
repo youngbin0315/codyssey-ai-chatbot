@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
 from app.chat.exceptions import ChatError, SAFE_FAILURE_CODES
-from app.chat.sqlite_models import ChatLogRow
-from app.chat.types import ChatStatus, ChatTurn
+from app.chat.models import ChatLogRow
+from app.chat.schemas import ChatStatus, ChatTurn
 
 
 # SQLite는 연결마다 외래 키 검사를 켜야 한다. 없는 사용자의 ID로 기록을 저장하는 것을 막는다.

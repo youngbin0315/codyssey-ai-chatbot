@@ -4,7 +4,7 @@ from app.chat.exceptions import ChatError
 from app.chat.repository import ChatRepository
 from app.chat.telemetry import ChatRequestLog
 from app.chat.turn_policy import build_messages, validate_question
-from app.chat.types import AIMessage, ChatStatus, ChatTurn
+from app.chat.schemas import AIMessage, ChatStatus, ChatTurn
 
 # 화면과 기록 API가 한 번에 읽을 수 있는 최대 건수. AI 문맥에 보내는 건 설정의 history_turns다.
 MAX_HISTORY_LENGTH = 50

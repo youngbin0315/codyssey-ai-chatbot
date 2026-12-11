@@ -30,25 +30,25 @@ app/
   config.py            # 공용 · 환경 변수
   db.py                # 공용 · SQLite 연결과 초기 스키마
   auth/                # A · 가입·로그인 규칙, 회원 SQL, 비밀번호와 세션 보안
+    router.py          # A · 가입·로그인·로그아웃 URL과 HTTP 응답
     service.py         # A · 가입 입력 검증, 중복 처리, 로그인 확인
+    repository.py      # A · 회원 SQL 저장·조회
+    exceptions.py      # A · AuthError와 AuthFailure
   web/
-    routes/            # A · 폼, CSRF 확인, 세션 처리, HTTP 응답
-      auth.py          # A · 가입, 로그인, 로그아웃
-      chat.py          # A · 채팅 화면과 질문 제출
-      chat_history.py  # A · 내 대화 기록 JSON API
     templates/         # A · Jinja2 HTML
     static/            # A · CSS
   chat/
     contracts.py       # 공용 · 기존 웹 코드의 import 경로
     interfaces.py      # B · ChatBackend 인터페이스
-    types.py           # B · 대화 기록과 AI 메시지 타입
+    router.py          # A/B 통합 · 채팅 화면·질문 제출·내 기록 API
+    schemas.py         # 대화 데이터·상태·AI 메시지·API 응답 구조
     exceptions.py      # B · 채팅 예외 타입
     wiring.py          # B · 서비스 조립, 웹 의존성 제공
     service.py         # B · 채팅 처리 순서
     turn_policy.py     # B · 질문 검증과 대화 문맥 구성
     ai_client.py       # B · HTTPX AI 호출 및 제공자 오류 변환
     repository.py      # B · SQLAlchemy로 대화 조회·저장
-    sqlite_models.py   # B · 기존 SQLite 대화 행의 ORM 매핑
+    models.py          # B · 기존 SQLite 대화 행의 ORM 매핑
     telemetry.py       # B · 요청, AI, DB 추적 로그
 tests/
   test_auth.py         # A
@@ -60,6 +60,8 @@ docs/
   role-a.md
   role-b.md
 ~~~
+
+기능별 폴더에서 `router.py`는 URL·HTTP 요청/응답, `schemas.py`는 전달 데이터와 API 직렬화 형식, `models.py`는 DB ORM 매핑, `service.py`는 비즈니스 흐름을 담당한다. 인증은 직접 SQL을 사용하고 전용 API 스키마가 없으므로 `auth/models.py`와 `auth/schemas.py`를 형식상 만들지 않는다. 템플릿·CSS는 공통 `web/`에 유지한다. SQLAlchemy의 `models.py`가 테이블을 생성하는 것은 아니며 실제 스키마·이관은 `app/db.py`가 관리한다.
 
 ## 웹 인터페이스 · A
 

@@ -12,7 +12,7 @@ from app.chat.contracts import ChatError
 from app.chat.ai_client import AIClient
 from app.chat.repository import ChatRepository
 from app.chat.service import ChatService
-from app.chat.types import ChatStatus
+from app.chat.schemas import ChatStatus
 from app.chat.wiring import build_chat_backend, get_chat_backend
 from app.config import Settings
 from app.db import connect_db, init_db
