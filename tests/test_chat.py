@@ -3,6 +3,7 @@ import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
@@ -11,6 +12,7 @@ from app.chat.contracts import ChatError
 from app.chat.ai_client import AIClient
 from app.chat.repository import ChatRepository
 from app.chat.service import ChatService
+from app.chat.types import ChatStatus
 from app.chat.wiring import build_chat_backend, get_chat_backend
 from app.config import Settings
 from app.db import connect_db, init_db
@@ -182,7 +184,7 @@ class ChatServiceTests(unittest.TestCase):
             self.assertEqual((error.exception.code, error.exception.status_code), ("INVALID_QUESTION", 422))
         self.assertEqual(backend.history(user_id=1), [])
 
-    def test_ai_failure_leaves_no_chat_and_logs_request_id(self):
+    def test_ai_failure_keeps_failed_question_and_logs_request_id(self):
         def fail(_):
             raise ChatError("AI_TIMEOUT", "다시 시도해 주세요.", 504)
 
@@ -190,7 +192,9 @@ class ChatServiceTests(unittest.TestCase):
         with self.assertLogs("uvicorn.error.chat") as captured, self.assertRaises(ChatError) as error:
             backend.ask(user_id=1, question="비공개 질문", request_id="failed-ai")
         self.assertEqual(error.exception.code, "AI_TIMEOUT")
-        self.assertEqual(backend.history(user_id=1), [])
+        failed = backend.history(user_id=1)[0]
+        self.assertEqual((failed.question, failed.answer, failed.status, failed.error_code),
+                         ("비공개 질문", None, ChatStatus.FAILED, "AI_TIMEOUT"))
         joined = "\n".join(captured.output)
         self.assertIn("ai_call_failure request_id=failed-ai user_id=1", joined)
         self.assertIn("code=AI_TIMEOUT", joined)
@@ -209,13 +213,13 @@ class ChatServiceTests(unittest.TestCase):
         self.assertEqual(backend.history(user_id=99), [])
 
     def test_db_read_failure_stops_ai_and_keeps_request_id(self):
-        with connect_db(self.path) as connection:
-            connection.execute("DROP TABLE chat_logs")
         backend = ChatService(self.repository, lambda _: self.fail("AI was called"), history_turns=3)
-        with self.assertLogs("uvicorn.error.chat") as captured, self.assertRaises(ChatError) as error:
+        with patch.object(self.repository, "history", side_effect=ChatError("DB_READ_FAILURE", "읽기 실패", 500)), \
+                self.assertLogs("uvicorn.error.chat") as captured, self.assertRaises(ChatError) as error:
             backend.ask(user_id=1, question="질문", request_id="failed-read")
         self.assertEqual((error.exception.code, error.exception.status_code), ("DB_READ_FAILURE", 500))
-        self.assertIn("db_read_failure request_id=failed-read user_id=1", captured.output[-1])
+        self.assertIn("db_read_failure request_id=failed-read user_id=1", "\n".join(captured.output))
+        self.assertEqual(backend.history(user_id=1)[0].error_code, "DB_READ_FAILURE")
 
     def test_success_logs_all_stages_without_chat_content(self):
         backend = ChatService(self.repository, lambda _: "비공개 응답", history_turns=3)
@@ -225,7 +229,7 @@ class ChatServiceTests(unittest.TestCase):
         self.assertEqual(len(turn.question), 2_000)
         self.assertEqual(
             [record.getMessage().split()[0] for record in captured.records],
-            ["request_received", "ai_call_start", "ai_call_success", "db_save_success"],
+            ["request_received", "chat_status", "ai_call_start", "ai_call_success", "db_save_success"],
         )
         for record in captured.records:
             self.assertIn("request_id=successful-turn user_id=1", record.getMessage())
@@ -246,4 +250,90 @@ class ChatServiceTests(unittest.TestCase):
         with self.assertLogs("uvicorn.error.chat"), self.assertRaises(ChatError) as error:
             backend.ask(user_id=1, question="질문", request_id="missing-config")
         self.assertEqual((error.exception.code, error.exception.status_code), ("AI_UNCONFIGURED", 503))
-        self.assertEqual(backend.history(user_id=1), [])
+        self.assertEqual(backend.history(user_id=1)[0].error_code, "AI_UNCONFIGURED")
+
+    def test_pending_is_committed_before_ai_and_context_uses_only_completed_pairs(self):
+        completed = self.repository.save(user_id=1, question="이전 질문", answer="이전 답변")
+        failed = self.repository.create_pending(user_id=1, question="실패 질문")
+        self.repository.fail(user_id=1, chat_id=failed.id, error_code="AI_TIMEOUT")
+        self.repository.create_pending(user_id=1, question="다른 대기 질문")
+        self.repository.save(user_id=2, question="타인 질문", answer="타인 답변")
+
+        def complete(messages):
+            # 별도 저장소/연결에서 보인다는 것은 AI를 기다리기 전에 커밋됐다는 뜻이다.
+            pending = ChatRepository(self.path).history(user_id=1, limit=1)[0]
+            self.assertEqual((pending.status, pending.answer, pending.question),
+                             (ChatStatus.PENDING, None, "이번 질문"))
+            self.assertEqual(messages, [
+                {"role": "user", "content": completed.question},
+                {"role": "assistant", "content": completed.answer},
+                {"role": "user", "content": "이번 질문"},
+            ])
+            # AI 대기 중에도 다른 쓰기가 가능해야 한다.
+            with connect_db(self.path) as connection:
+                connection.execute("UPDATE users SET username = ? WHERE id = ?", ("renamed", 2))
+            return "답변"
+
+        turn = ChatService(self.repository, complete, history_turns=1).ask(
+            user_id=1, question="이번 질문", request_id="pending-test")
+        self.assertEqual((turn.status, turn.answer, turn.error_code), (ChatStatus.COMPLETED, "답변", None))
+        self.assertEqual(len(self.repository.history(user_id=1, limit=50)), 4)
+
+    def test_state_transitions_cannot_modify_other_users_or_terminal_records(self):
+        pending = self.repository.create_pending(user_id=1, question="내 질문")
+        for operation in (
+            lambda: self.repository.complete(user_id=2, chat_id=pending.id, answer="타인 답변"),
+            lambda: self.repository.fail(user_id=2, chat_id=pending.id, error_code="AI_FAILURE"),
+        ):
+            with self.assertRaises(ChatError):
+                operation()
+        self.repository.complete(user_id=1, chat_id=pending.id, answer="정상 답변")
+        with self.assertRaises(ChatError):
+            self.repository.fail(user_id=1, chat_id=pending.id, error_code="AI_FAILURE")
+        self.assertEqual(self.repository.history(user_id=1, limit=1)[0].answer, "정상 답변")
+
+    def test_unexpected_ai_failure_is_saved_without_exception_details(self):
+        def crash(_):
+            raise RuntimeError("private API_KEY=secret")
+        backend = ChatService(self.repository, crash, history_turns=3)
+        with self.assertLogs("uvicorn.error.chat") as captured, self.assertRaises(ChatError) as error:
+            backend.ask(user_id=1, question="비공개 질문", request_id="unexpected")
+        self.assertEqual(error.exception.code, "INTERNAL_FAILURE")
+        failed = backend.history(user_id=1)[0]
+        self.assertEqual((failed.status, failed.error_code), (ChatStatus.FAILED, "INTERNAL_FAILURE"))
+        self.assertNotIn("secret", "\n".join(captured.output))
+        self.assertNotIn("비공개 질문", "\n".join(captured.output))
+
+    def test_completion_write_failure_keeps_question_as_failed(self):
+        backend = ChatService(self.repository, lambda _: "답변", history_turns=3)
+        with patch.object(self.repository, "complete", side_effect=ChatError("DB_SAVE_FAILURE", "쓰기 실패", 500)), \
+                self.assertLogs("uvicorn.error.chat"), self.assertRaises(ChatError):
+            backend.ask(user_id=1, question="보존할 질문", request_id="write-failure")
+        failed = backend.history(user_id=1)[0]
+        self.assertEqual((failed.question, failed.status, failed.error_code),
+                         ("보존할 질문", ChatStatus.FAILED, "DB_SAVE_FAILURE"))
+
+    def test_persistent_db_failure_keeps_pending_and_original_ai_error(self):
+        def timeout(_):
+            raise ChatError("AI_TIMEOUT", "타임아웃", 504)
+        backend = ChatService(self.repository, timeout, history_turns=3)
+        with patch.object(self.repository, "fail", side_effect=ChatError("DB_SAVE_FAILURE", "DB 장애", 500)), \
+                self.assertLogs("uvicorn.error.chat") as captured, self.assertRaises(ChatError) as error:
+            backend.ask(user_id=1, question="보존할 질문", request_id="persistent-db")
+        self.assertEqual(error.exception.code, "AI_TIMEOUT")
+        self.assertEqual(backend.history(user_id=1)[0].status, ChatStatus.PENDING)
+        self.assertIn("chat_status_update_failure", "\n".join(captured.output))
+
+    def test_failed_question_can_be_resent_without_entering_ai_context(self):
+        def timeout(_):
+            raise ChatError("AI_TIMEOUT", "타임아웃", 504)
+        backend = ChatService(self.repository, timeout, history_turns=3)
+        with self.assertLogs("uvicorn.error.chat"), self.assertRaises(ChatError):
+            backend.ask(user_id=1, question="다시 보낼 질문", request_id="first")
+        def respond(messages):
+            self.assertEqual(messages, [{"role": "user", "content": "다시 보낼 질문"}])
+            return "성공"
+        ChatService(self.repository, respond, history_turns=3).ask(
+            user_id=1, question="다시 보낼 질문", request_id="retry")
+        self.assertEqual([turn.status for turn in backend.history(user_id=1)],
+                         [ChatStatus.COMPLETED, ChatStatus.FAILED])

@@ -4,6 +4,8 @@
 
 FastAPI 앱에서 회원가입, 세션 로그인, Claude 채팅, 최근 대화 문맥 전달, 사용자별 SQLite 기록 조회를 지원한다.
 
+유효한 질문은 AI 호출 전에 `pending`으로 저장한다. 답변 성공 시 `completed`, 실패 시 `failed`와 안전한 오류 코드로 갱신해 실패한 질문도 기록에 남긴다. 실패 기록의 ‘이 질문 다시 보내기’는 새 시도로 저장되며 AI 문맥에는 완료된 대화만 사용한다. 기록 API는 `status`, nullable `answer`, nullable `error_code`를 반환한다. SSR 응답은 AI 결과를 기다리며 상태를 실시간 갱신하지 않는다. 프로세스 종료·지속적인 DB 장애로 최종 갱신이 불가능하면 저장된 질문은 `pending`으로 남는다.
+
 평가용 접속 주소는 [챗봇 로그인](https://don-marc-sector-style.trycloudflare.com/login)이다. Cloudflare Quick Tunnel의 임시 주소이며 터널을 재시작하면 새 주소를 확인해야 한다.
 
 ## 역할과 Codex 실행
@@ -37,6 +39,8 @@ python -m uvicorn app.main:app --reload
 
 `users`와 `chat_logs`의 생성 시각은 `DATETIME`으로 선언하고 앱에서는 UTC 시간대가 있는 Python `datetime`으로 다룬다. JSON API는 ISO 8601 문자열을 반환한다. 기존 `TEXT` 컬럼은 앱 시작 시 자동 이관한다. ID·내용·비밀번호 해시·시각·제약을 보존하며, 잘못된 날짜나 외래 키 오류가 있으면 롤백한다. 기존 DB를 사용하는 배포에서는 서버를 중지하고 DB 파일을 백업한 뒤 새 버전을 시작한다. 날짜 이관·재시작·롤백을 포함한 전체 검증은 `python -m unittest discover -s tests -v`로 실행한다.
 
+기존 `chat_logs`도 시작 시 상태 컬럼과 nullable 답변을 가진 구조로 자동 이관한다. 기존 질문·답변은 ID와 시각을 유지한 `completed` 기록이 된다. 상태 선택지와 답변·오류 코드 조합은 DB CHECK 제약으로 검증한다. 테이블은 계속 `users`, `chat_logs` 두 개다.
+
 | 변수 | 설정 |
 |---|---|
 | `DATABASE_PATH` | 기본 `data/chat.sqlite3`. 배포 시 영속 볼륨 내부의 쓰기 가능한 경로 |
@@ -53,6 +57,8 @@ python -m uvicorn app.main:app --reload
 코디세이 Claude로 실행하려면 `AI_API_KEY`에 코디세이에서 발급한 Anthropic 호환 키를 넣고, `AI_BASE_URL=https://copa.codyssey.kr/v1`과 `AI_MODEL=claude-haiku-4`를 설정한다. 앱은 이 조합으로 `/v1/messages`를 호출한다.
 
 ## 로컬 검증 결과
+
+질문 상태 개선은 Python 3.12에서 전체 47개 테스트를 통과했다. AI 호출 전 pending 커밋, 실패 질문 보존, 완료된 문맥만 사용, 사용자별 상태 갱신 제한, TEXT/DATETIME 기존 DB 이관과 롤백, 새로고침 후 실패 기록·API 조회·CSRF 재시도를 확인했다. 임시 DB와 모의 AI를 사용했으며 운영 서버 배포·운영 DB 이관·실제 AI 호출은 수행하지 않았다.
 
 날짜 타입 통합 변경은 Python 3.12에서 전체 36개 테스트를 통과했다. 기존 SQLite의 `TEXT` 시각을 `DATETIME`으로 이관하면서 데이터·외래 키·고유 제약·인덱스와 소수점 정밀도를 보존하는지, 이관 오류 시 롤백되는지, API와 화면이 날짜를 직렬화하는지 검증했다. 이 검증은 임시 DB와 모의 AI 응답을 사용했으며 실제 AI 호출이나 운영 DB 이관은 수행하지 않았다.
 

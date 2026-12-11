@@ -4,7 +4,8 @@ from contextlib import contextmanager
 from time import perf_counter
 from typing import Literal
 
-from app.chat.exceptions import ChatError
+from app.chat.exceptions import ChatError, SAFE_FAILURE_CODES
+from app.chat.types import ChatStatus
 
 # Uvicorn 로그 계층을 이용해 실행 중인 서버의 로그에서 채팅 사건을 함께 확인할 수 있게 한다.
 logger = logging.getLogger("uvicorn.error.chat")
@@ -26,13 +27,14 @@ class ChatRequestLog:
         started = perf_counter()
         try:
             yield
-        except ChatError as error:
+        except Exception as error:
+            code = error.code if isinstance(error, ChatError) and error.code in SAFE_FAILURE_CODES else "INTERNAL_FAILURE"
             logger.warning(
                 "ai_call_failure request_id=%s user_id=%s latency_ms=%.0f code=%s",
                 self.request_id,
                 self.user_id,
                 (perf_counter() - started) * 1_000,
-                error.code,
+                code,
             )
             raise
 
@@ -65,3 +67,11 @@ class ChatRequestLog:
             self.user_id,
             chat_id,
         )
+
+    def status_changed(self, chat_id: int, status: ChatStatus) -> None:
+        logger.info("chat_status request_id=%s user_id=%s chat_id=%s status=%s",
+                    self.request_id, self.user_id, chat_id, status.value)
+
+    def status_update_failed(self, chat_id: int) -> None:
+        logger.error("chat_status_update_failure request_id=%s user_id=%s chat_id=%s",
+                     self.request_id, self.user_id, chat_id)

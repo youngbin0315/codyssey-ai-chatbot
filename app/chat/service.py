@@ -1,9 +1,10 @@
 from collections.abc import Callable
 
+from app.chat.exceptions import ChatError
 from app.chat.repository import ChatRepository
 from app.chat.telemetry import ChatRequestLog
 from app.chat.turn_policy import build_messages, validate_question
-from app.chat.types import AIMessage, ChatTurn
+from app.chat.types import AIMessage, ChatStatus, ChatTurn
 
 # 화면과 기록 API가 한 번에 읽을 수 있는 최대 건수. AI 문맥에 보내는 건 설정의 history_turns다.
 MAX_HISTORY_LENGTH = 50
@@ -34,17 +35,35 @@ class ChatService:
         log.received()
         question = validate_question(question)
 
-        # 세션에서 받은 사용자 ID로 최근 대화를 읽는다. 저장소의 읽기 세션은 이 조회가 끝나면 닫힌다.
-        with log.db_operation("read"):
-            recent_turns = self.repository.history(user_id=user_id, limit=self.history_turns)
-        messages = build_messages(question, recent_turns)
-
-        # DB 연결을 놓은 상태에서 외부 AI를 기다린다. 호출이 실패하면 예외가 위로 올라간다.
-        with log.ai_call():
-            answer = self.complete(messages)
-
-        # 답변을 받은 뒤에만 저장을 시도한다. 트랜잭션이 성공적으로 끝나면 저장 성공 로그를 남긴다.
+        # AI 호출 전에 질문을 커밋한다. 저장 자체가 실패하면 AI를 호출하지 않는다.
         with log.db_operation("save"):
-            turn = self.repository.save(user_id=user_id, question=question, answer=answer)
+            pending = self.repository.create_pending(user_id=user_id, question=question)
+        log.status_changed(pending.id, ChatStatus.PENDING)
+
+        try:
+            # 문맥에는 완료된 대화만 포함한다. 모든 DB 연결은 AI를 기다리기 전에 닫힌다.
+            with log.db_operation("read"):
+                recent_turns = self.repository.history(
+                    user_id=user_id, limit=self.history_turns, completed_only=True,
+                )
+            messages = build_messages(question, recent_turns)
+            with log.ai_call():
+                answer = self.complete(messages)
+                if not isinstance(answer, str) or not answer.strip():
+                    raise ChatError("AI_FAILURE", "AI 답변이 비어 있어요. 다시 시도해 주세요.", 502)
+            with log.db_operation("save"):
+                turn = self.repository.complete(user_id=user_id, chat_id=pending.id, answer=answer.strip())
+        except Exception as error:
+            code = error.code if isinstance(error, ChatError) else "INTERNAL_FAILURE"
+            try:
+                with log.db_operation("save"):
+                    self.repository.fail(user_id=user_id, chat_id=pending.id, error_code=code)
+                log.status_changed(pending.id, ChatStatus.FAILED)
+            except Exception:
+                # DB 장애가 지속되면 최초 커밋된 pending 기록을 보존하고 원래 오류를 전달한다.
+                log.status_update_failed(pending.id)
+            if isinstance(error, ChatError):
+                raise
+            raise ChatError("INTERNAL_FAILURE", "질문 처리에 실패했어요. 다시 시도해 주세요.", 500) from error
         log.saved(turn.id)
         return turn
