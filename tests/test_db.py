@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from app.chat.repository import ChatRepository
 from app.db import _migrate_chat_status, _migrate_created_at, connect_db, init_db
-from app.chat.types import ChatStatus
+from app.chat.schemas import ChatStatus
 
 
 class DatetimeMigrationTests(unittest.TestCase):

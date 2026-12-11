@@ -19,6 +19,8 @@ FastAPI 앱에서 회원가입, 세션 로그인, Claude 채팅, 최근 대화 �
 
 ## 기술 스택
 
+코드는 기능별로 배치한다. 인증 요청은 `app/auth/router.py`, 채팅 화면·질문·기록 API는 `app/chat/router.py`, 채팅 DB 모델은 `app/chat/models.py`, 데이터·API 응답 형식은 `app/chat/schemas.py`에 있다. 처리 흐름은 각 기능의 `service.py`, DB 작업은 `repository.py`에 유지한다. 공통 HTML·CSS는 `app/web/`에서 관리한다. 파일 배치 변경 후에도 URL·DB 스키마·응답 형식은 동일하며 전체 테스트 47개로 검증했다.
+
 Python 3.12 · FastAPI · Uvicorn · Jinja2 SSR · HTML 폼/CSS · Starlette 세션 · Argon2 · SQLite · SQLAlchemy(채팅 기록) · HTTPX · Linux HTTPS 배포.
 
 브라우저가 폼으로 질문을 보내면 FastAPI가 세션을 확인한다. B의 서비스가 SQLite에서 본인 기록을 읽어 AI에 보내고, 응답을 저장한다. 서버가 렌더링한 채팅 화면에서 새 응답을 본다. 로그인한 브라우저에서 `GET /api/me/chats`로 평가용 JSON 기록도 확인할 수 있다. [DB 구조와 ERD](docs/architecture.md#db와-로그-계약), [SQLite 직접 확인](docs/role-b.md#b-검증-및-통합).

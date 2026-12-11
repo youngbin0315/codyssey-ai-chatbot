@@ -3,6 +3,8 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Literal, TypedDict
 
+from pydantic import BaseModel
+
 
 class ChatStatus(StrEnum):
     PENDING = "pending"
@@ -25,3 +27,17 @@ class ChatTurn:
 class AIMessage(TypedDict):
     role: Literal["user", "assistant"]
     content: str
+
+
+# 기록 API 응답 구조. 서비스 데이터와 별도로 JSON 직렬화를 담당한다.
+class ChatRecordResponse(BaseModel):
+    id: int
+    question: str
+    answer: str | None
+    created_at: datetime
+    status: ChatStatus
+    error_code: str | None
+
+
+class ChatHistoryResponse(BaseModel):
+    items: list[ChatRecordResponse]

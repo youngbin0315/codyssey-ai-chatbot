@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.chat.contracts import ChatError, ChatTurn
-from app.chat.types import ChatStatus
+from app.chat.schemas import ChatStatus
 from app.chat.wiring import get_chat_backend
 from app.main import create_app
 
