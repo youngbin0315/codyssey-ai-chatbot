@@ -3,7 +3,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from app.auth.security import csrf_token_for, verify_csrf_token
-from app.auth.service import AuthError, AuthFailure, authenticate_user, register_user
+from app.auth.exceptions import AuthError, AuthFailure
+from app.auth.service import authenticate_user, register_user
 
 
 router = APIRouter()

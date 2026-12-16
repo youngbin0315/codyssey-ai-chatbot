@@ -1,7 +1,7 @@
 import httpx
 
 from app.chat.exceptions import ChatError
-from app.chat.types import AIMessage
+from app.chat.schemas import AIMessage
 
 
 CODYSSEY_API_BASE = "https://copa.codyssey.kr/v1/"

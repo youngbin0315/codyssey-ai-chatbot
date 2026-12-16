@@ -15,7 +15,7 @@ Codex에 복사할 프롬프트
 | `feat/a-deploy` | 운영 세션 설정과 앱 조립, 실제 Linux 배포 절차·외부 점검 |
 
 - 첫 작업으로 외부 URL에 `/health`를 배포한다. 로컬 개발과 병행한다.
-- 라우트는 `app/web/`, 인증은 `app/auth/`에 만든다. 템플릿과 CSS도 `app/web/`에서 관리한다. `app/main.py`는 A만 수정한다.
+- 인증 라우트는 `app/auth/router.py`, 채팅 화면·질문 제출·기록 API는 `app/chat/router.py`에서 관리한다. 인증 로직은 `app/auth/`, 템플릿과 CSS는 `app/web/`에 둔다. `app/main.py`는 A만 수정한다.
 - 사용자 ID는 서버 세션에서 읽고 인증 상태를 SSR 라우트에서 판별한다. 로그아웃 후 SSR은 로그인으로 이동하고 기록 API는 401을 반환해야 한다.
 - 보호된 SSR 라우트에서 B 서비스를 DI로 받는다. 성공하면 `303 /chat`, 실패하면 안전한 오류를 같은 템플릿에서 렌더링한다. 평가용 기록 조회도 B의 `history`를 사용한다.
 - 테스트 코드에서 `app.dependency_overrides[get_chat_backend]`에 가짜 구현을 주입한 뒤 종료 시 복구한다. B의 팩터리가 main에 들어오면 실제 서비스를 앱 lifespan에 연결한다.

@@ -3,7 +3,7 @@ from datetime import datetime
 from sqlalchemy import DateTime, Enum, FetchedValue, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from app.chat.types import ChatStatus
+from app.chat.schemas import ChatStatus
 
 
 # 이 패키지의 SQLAlchemy 모델이 공유하는 기반 클래스다.

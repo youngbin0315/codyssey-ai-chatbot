@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 
 from app.chat.exceptions import ChatError
-from app.chat.types import AIMessage, ChatStatus, ChatTurn
+from app.chat.schemas import AIMessage, ChatStatus, ChatTurn
 
 MAX_QUESTION_LENGTH = 2_000
 
