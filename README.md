@@ -6,7 +6,7 @@ FastAPI 앱에서 회원가입, 세션 로그인, Claude 채팅, 최근 대화 �
 
 유효한 질문은 AI 호출 전에 `pending`으로 저장한다. 답변 성공 시 `completed`, 실패 시 `failed`와 안전한 오류 코드로 갱신해 실패한 질문도 기록에 남긴다. 실패 기록의 ‘이 질문 다시 보내기’는 새 시도로 저장되며 AI 문맥에는 완료된 대화만 사용한다. 기록 API는 `status`, nullable `answer`, nullable `error_code`를 반환한다. SSR 응답은 AI 결과를 기다리며 상태를 실시간 갱신하지 않는다. 프로세스 종료·지속적인 DB 장애로 최종 갱신이 불가능하면 저장된 질문은 `pending`으로 남는다.
 
-평가용 접속 주소는 [챗봇 로그인](https://don-marc-sector-style.trycloudflare.com/login)이다. Cloudflare Quick Tunnel의 임시 주소이며 터널을 재시작하면 새 주소를 확인해야 한다.
+평가용 접속 주소는 [챗봇 로그인](https://suggests-lindsay-maps-wearing.trycloudflare.com/login)이다. Cloudflare Quick Tunnel의 임시 주소이며 터널을 재시작하면 새 주소를 확인해야 한다.
 
 ## 역할과 Codex 실행
 
