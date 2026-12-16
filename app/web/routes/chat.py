@@ -39,7 +39,7 @@ def _render_chat(
     question: str = "",
 ) -> HTMLResponse:
     try:
-        turns = list(reversed(backend.history(user_id=user_id, limit=50)))
+        turns = backend.history(user_id=user_id, limit=50)
     except ChatError as history_error:
         turns = []
         if error is None:

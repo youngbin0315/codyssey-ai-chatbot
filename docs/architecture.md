@@ -70,7 +70,7 @@ docs/
 | `POST /signup` | `username`, `password`, `csrf_token` | `303 /login` | 422 입력 오류, 409 중복, 403 CSRF |
 | `POST /login` | `username`, `password`, `csrf_token` | 세션 발급, `303 /chat` | 401 인증 실패, 403 CSRF |
 | `POST /logout` | `csrf_token` | 세션 삭제, `303 /login` | 403 CSRF |
-| `GET /chat` | 세션 쿠키 | 200 HTML, 최근 기록을 시간순 렌더링 | 미로그인 `303 /login` |
+| `GET /chat` | 세션 쿠키 | 200 HTML, 최근 기록을 최신순 렌더링 | 미로그인 `303 /login` |
 | `POST /chat` | `question`, `csrf_token` | `303 /chat` | 미로그인 `303 /login`, CSRF 403, 채팅 오류는 같은 화면에 메시지와 해당 상태 |
 | `GET /api/me/chats` | 세션 쿠키 | 200 JSON, 최신순 최대 50건 | 미로그인 401, DB 조회 실패 500 |
 | `GET /health` | | 200 `{"status":"ok"}` | |
@@ -90,7 +90,7 @@ docs/
 - A는 `app.chat.wiring.get_chat_backend(request)`를 FastAPI 의존성으로 사용한다.
 - B는 `app/chat/wiring.py`에 `build_chat_backend(settings: Settings) -> ChatBackend`를 구현한다. A는 이를 앱 lifespan에서 호출해 `app.state.chat_backend`에 할당한다. 초기 통합 전에는 A의 테스트에서 의존성을 교체하고, B는 SQLite 임시 DB와 가짜 HTTP 응답으로 검증한다.
 - `ask(*, user_id: int, question: str, request_id: str) -> ChatTurn`의 `user_id`는 인증 세션으로부터만 온다. SSR 라우트가 UUID를 생성하고 B에 전달한다.
-- `history(*, user_id: int, limit: int = 50) -> list[ChatTurn]`은 최신순이다. A는 HTML에서 순서를 뒤집어 렌더링한다.
+- `history(*, user_id: int, limit: int = 50) -> list[ChatTurn]`은 최신순이다. 채팅 화면도 같은 순서로 렌더링한다.
 - `ChatTurn`은 `id`, `question`, nullable `answer`, UTC 시간대가 있는 `datetime` 타입의 `created_at`, `ChatStatus` 열거형 `status`, nullable `error_code`를 갖는다. JSON API에서는 시각을 ISO 8601 문자열로, 상태를 `pending`/`completed`/`failed` 문자열로 직렬화한다. 정책 오류는 `ChatError(code, message, status_code)`로 전달한다.
 
 | 오류 코드 | HTTP | 처리 |

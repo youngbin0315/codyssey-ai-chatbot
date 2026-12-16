@@ -148,7 +148,7 @@ class ChatPageTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 303)
 
-    def test_chat_renders_only_session_users_history_in_chronological_order(self):
+    def test_chat_renders_only_session_users_history_newest_first(self):
         self.create_account("student_one")
         self.create_account("student_two")
         self.backend.history_by_user = {
@@ -166,8 +166,8 @@ class ChatPageTests(unittest.TestCase):
         self.assertIn('name="question"', response.text)
         self.assertIn('action="/chat"', response.text)
         self.csrf_from(response)
-        self.assertLess(response.text.index("이전 질문"), response.text.index("새 질문"))
-        self.assertLess(response.text.index("이전 답변"), response.text.index("새 답변"))
+        self.assertLess(response.text.index("새 질문"), response.text.index("이전 질문"))
+        self.assertLess(response.text.index("새 답변"), response.text.index("이전 답변"))
         self.assertNotIn("다른 사용자 기록", response.text)
         self.assertNotIn("보이면 안 돼요", response.text)
         self.assertIn('datetime="2026-12-08T10:00:00+00:00"', response.text)
