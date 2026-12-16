@@ -82,6 +82,8 @@ python -m uvicorn app.main:app --reload
 
 ## Linux 배포
 
+실제 EC2의 운영 로그 검색, SQLite 조회, 재시작 및 로그 영속성 검증은 [EC2 운영 실습 가이드](docs/ec2-operations.md)를 참고한다.
+
 ### 배포 전 준비
 
 - Python 3.12가 설치된 Linux 서버와 외부 HTTPS 도메인을 준비한다.
@@ -89,7 +91,7 @@ python -m uvicorn app.main:app --reload
 
 ### 실제 배포 환경 (AWS EC2)
 
-Amazon Linux 2023의 `ec2-user`로 배포했다. `sudo dnf install -y git python3.12 python3.12-pip`로 준비한 뒤, 최신 `main`을 `/home/ec2-user/codyssey-ai-chatbot`에 체크아웃하고 Python 3.12 가상환경에 `requirements.txt`를 설치했다. 서버의 프로젝트 루트에 권한을 `600`으로 제한한 `.env`를 두고, 아래 환경 변수 예시에서 `DATABASE_PATH`를 `/home/ec2-user/chatbot-data/chat.sqlite3`로 설정했다. DB 디렉터리는 `ec2-user`가 쓸 수 있어야 한다.
+Amazon Linux 2023의 `ec2-user`로 배포했다. `sudo dnf install -y git python3.12 python3.12-pip`로 준비한 뒤, 최신 `main`을 `/home/ec2-user/codyssey-ai-chatbot`에 체크아웃하고 Python 3.12 가상환경에 `requirements.txt`를 설치했다. 서버의 프로젝트 루트에 권한을 `600`으로 제한한 `.env`를 두고, 아래 환경 변수 예시에서 `DATABASE_PATH`를 `/home/ec2-user/codyssey-ai-chatbot/data/chat.sqlite3`로 설정했다. DB 디렉터리는 `ec2-user`가 쓸 수 있어야 한다.
 
 EC2의 `codyssey-ai-chatbot.service`는 `User=ec2-user`와 `WorkingDirectory=/home/ec2-user/codyssey-ai-chatbot`을 사용한다. 실행 명령은 `/home/ec2-user/codyssey-ai-chatbot/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`이다.
 
