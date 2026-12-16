@@ -41,6 +41,8 @@ Python 3.12 · FastAPI · Uvicorn · Jinja2 SSR · HTML 폼/CSS · Starlette 세
 
 ## 로컬 실행
 
+**[DB 대화 기록 조회 실습 — 명령어 순서대로 따라 하기](docs/db-inspection.md)**: 배포 DB·로컬 DB·가상 연습 DB 중 하나를 선택해 전체 및 사용자별 기록을 조회한다. DB가 없어도 가상 데이터로 연습할 수 있다.
+
 ~~~bash
 python3.12 -m venv .venv
 source .venv/bin/activate
