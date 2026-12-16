@@ -25,7 +25,7 @@ FastAPI 앱에서 회원가입, 세션 로그인, Claude 채팅, 최근 대화 �
 | `POST /signup` | `username`, `password`, `csrf_token` | `303 /login` | 422 입력 오류, 409 중복, 403 CSRF |
 | `POST /login` | `username`, `password`, `csrf_token` | 세션 발급, `303 /chat` | 401 인증 실패, 403 CSRF |
 | `POST /logout` | `csrf_token` | 세션 삭제, `303 /login` | 403 CSRF |
-| `GET /chat` | 세션 쿠키 | 200 HTML, 최근 기록을 시간순 렌더링 | 미로그인 `303 /login` |
+| `GET /chat` | 세션 쿠키 | 200 HTML, 최근 기록을 최신순 렌더링 | 미로그인 `303 /login` |
 | `POST /chat` | `question`, `csrf_token` | `303 /chat` | 미로그인 `303 /login`, CSRF 403, 채팅 오류는 같은 화면에 메시지와 해당 상태 |
 | `GET /api/me/chats` | 세션 쿠키 | 200 JSON, 최신순 최대 50건 | 미로그인 401, DB 조회 실패 500 |
 | `GET /health` | | 200 `{"status":"ok"}` | |

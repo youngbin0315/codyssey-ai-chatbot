@@ -5,15 +5,16 @@
 {% block content %}
   <h1>채팅</h1>
   {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
-  <form method="post" action="/chat" class="question-form">
+  <form method="post" action="/chat" class="question-form" data-chat-submit>
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label for="question">무엇이 궁금한가요?</label>
     <textarea id="question" name="question" rows="4" maxlength="2000" required>{{ question }}</textarea>
     <button type="submit">질문 보내기</button>
   </form>
+  <p id="chat-submit-status" class="chat-submit-status" role="status"></p>
 
   <section class="conversation" aria-label="대화 이력">
-    <h2>이전 대화</h2>
+    <h2>이전 대화 <span class="conversation-order">최신순</span></h2>
     {% if turns %}
       <ol class="turn-list">
         {% for turn in turns %}
@@ -30,7 +31,7 @@
                 <p role="status">답변 대기 중입니다. 처리가 중단된 경우 질문을 다시 보내 주세요.</p>
               {% else %}
                 <p class="alert">답변을 받지 못했어요. 질문은 저장되어 있습니다. 다시 시도해 주세요.</p>
-                <form method="post" action="/chat">
+                <form method="post" action="/chat" data-chat-submit>
                   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                   <input type="hidden" name="question" value="{{ turn.question }}">
                   <button type="submit">이 질문 다시 보내기</button>
@@ -50,4 +51,5 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button type="submit">로그아웃</button>
   </form>
+  <script src="{{ url_for('static', path='/chat.js') }}" defer></script>
 {% endblock %}
