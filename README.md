@@ -15,6 +15,22 @@ FastAPI 앱에서 회원가입, 세션 로그인, Claude 채팅, 최근 대화 �
 | A · youngbin0315 | 회원가입과 세션·CSRF, Jinja2 화면, 채팅·기록 라우트, 앱 시작 시 백엔드 연결, 코디세이 Claude 통합 검증, Linux 배포 설정 | [A 작업 지시](docs/role-a.md) |
 | B · netrunnerr25 | 질문 검증, AI 연동, 대화 문맥, 사용자별 대화 기록 ORM, 요청별 운영 로그 | [B 작업 지시](docs/role-b.md) |
 
+
+## 웹 인터페이스 · A
+
+| HTTP | 입력 | 성공 | 실패 |
+|---|---|---|---|
+| `GET /` | 세션 쿠키 | `303 /chat` 또는 `303 /login` | |
+| `GET /signup`, `GET /login` | | 200 HTML 폼 | |
+| `POST /signup` | `username`, `password`, `csrf_token` | `303 /login` | 422 입력 오류, 409 중복, 403 CSRF |
+| `POST /login` | `username`, `password`, `csrf_token` | 세션 발급, `303 /chat` | 401 인증 실패, 403 CSRF |
+| `POST /logout` | `csrf_token` | 세션 삭제, `303 /login` | 403 CSRF |
+| `GET /chat` | 세션 쿠키 | 200 HTML, 최근 기록을 시간순 렌더링 | 미로그인 `303 /login` |
+| `POST /chat` | `question`, `csrf_token` | `303 /chat` | 미로그인 `303 /login`, CSRF 403, 채팅 오류는 같은 화면에 메시지와 해당 상태 |
+| `GET /api/me/chats` | 세션 쿠키 | 200 JSON, 최신순 최대 50건 | 미로그인 401, DB 조회 실패 500 |
+| `GET /health` | | 200 `{"status":"ok"}` | |
+
+
 각자 저장소를 열고 자기 역할 문서 첫 문단의 프롬프트를 Codex에 붙여넣는다. 저장소 공통 규칙은 [AGENTS.md](AGENTS.md), 파일 소유권과 API·DB 계약은 [아키텍처](docs/architecture.md)에 있다.
 
 ## 기술 스택
